@@ -250,6 +250,10 @@ struct BSKNodeView: View {
             BSKIconRowView(node: node, action: emitAction, store: store)
         case "draw_view":
             BSKDrawView(node: node, action: emitAction, store: store)
+        case "dock_split":
+            BSKDockSplitView(node: node, store: store)
+        case "dock_leaf":
+            BSKDockLeafView(node: node, store: store)
         case "custom":
             if let built = BSKWidgetRegistry.shared.build(node.value, node: node, store: store) {
                 built

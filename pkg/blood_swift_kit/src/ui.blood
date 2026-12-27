@@ -244,6 +244,42 @@ pub fn custom_widget(custom_kind: str, label: str, props_json: str, action: str)
     Node { kind: "custom", value: custom_kind.clone(), label: label.clone(), text: props_json.clone(), action: action.clone(), style: "expand" }
 }
 
+/// Higher-order binary split docking node (`axis`: `"h"` or `"v"`, `ratio`: `0.12..0.88`).
+pub fn dock_split(id: str, axis: str, ratio: f64, first: Node, second: Node) -> Node {
+    Node {
+        kind: "dock_split",
+        id: id.clone(),
+        style: axis.clone(),
+        x: ratio,
+        action: "dock_resize",
+        children: [first.clone(), second.clone()],
+    }
+}
+
+/// Higher-order tabbed dock leaf (`show_add`: shows `+` button in tab bar for document groups).
+pub fn dock_leaf(id: str, active_pane: str, show_add: bool, panes: Vec<Node>) -> Node {
+    Node {
+        kind: "dock_leaf",
+        id: id.clone(),
+        selected: active_pane.clone(),
+        flag: show_add,
+        children: panes.clone(),
+    }
+}
+
+/// Single draggable pane tab placed inside a `dock_leaf`.
+pub fn dock_pane_tab(id: str, title: str, sf_symbol: str, tint: str, closable: bool, body: Node) -> Node {
+    Node {
+        kind: "dock_pane",
+        id: id.clone(),
+        label: title.clone(),
+        value: sf_symbol.clone(),
+        fg: tint.clone(),
+        flag: closable,
+        children: [body.clone()],
+    }
+}
+
 /// Attach a native macOS right-click context menu to any `Node`.
 pub fn with_context_menu(node: Node, items: Vec<MenuItem>) -> Node {
     let out = node.clone()

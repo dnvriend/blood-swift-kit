@@ -614,3 +614,310 @@ public final class BSKWidgetRegistry {
         builders[customKind]?(node, store)
     }
 }
+
+
+/// Higher-order proportional binary split container (`dock_split`) that fills 100% of available space
+/// with live draggable dividers and zero overlap (Blender / VS Code / Delphi docking model).
+struct BSKDockSplitView: View {
+    let node: BSKNode
+    let store: BSKStore<BSKWindow>
+    @State private var dragRatio: Double? = nil
+
+    private var isHorizontal: Bool { node.style != "v" }
+    private var baseRatio: Double {
+        let r = node.x > 0.05 && node.x < 0.95 ? node.x : 0.5
+        return min(0.88, max(0.12, r))
+    }
+
+    var body: some View {
+        let ratio = dragRatio ?? baseRatio
+        GeometryReader { geo in
+            let total = isHorizontal ? geo.size.width : geo.size.height
+            let dividerThick: CGFloat = 5
+            let usable = max(40, total - dividerThick)
+            let firstSize = max(80, min(usable - 80, usable * CGFloat(ratio)))
+            let secondSize = max(80, usable - firstSize)
+
+            if node.children.count >= 2 {
+                if isHorizontal {
+                    HStack(spacing: 0) {
+                        BSKNodeView(node: node.children[0], store: store)
+                            .frame(width: firstSize, height: geo.size.height, alignment: .topLeading)
+                            .clipped()
+                        BSKDockDivider(vertical: false)
+                            .gesture(
+                                DragGesture(minimumDistance: 1, coordinateSpace: .local)
+                                    .onChanged { val in
+                                        let next = (firstSize + val.translation.width) / usable
+                                        dragRatio = min(0.88, max(0.12, Double(next)))
+                                    }
+                                    .onEnded { _ in
+                                        if let finalR = dragRatio {
+                                            let pm = Int64((finalR * 1000.0).rounded())
+                                            dragRatio = nil
+                                            let act = node.action.isEmpty ? "dock_resize" : node.action
+                                            store.send(act, value: node.id, number: pm)
+                                        }
+                                    }
+                            )
+                        BSKNodeView(node: node.children[1], store: store)
+                            .frame(width: secondSize, height: geo.size.height, alignment: .topLeading)
+                            .clipped()
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        BSKNodeView(node: node.children[0], store: store)
+                            .frame(width: geo.size.width, height: firstSize, alignment: .topLeading)
+                            .clipped()
+                        BSKDockDivider(vertical: true)
+                            .gesture(
+                                DragGesture(minimumDistance: 1, coordinateSpace: .local)
+                                    .onChanged { val in
+                                        let next = (firstSize + val.translation.height) / usable
+                                        dragRatio = min(0.88, max(0.12, Double(next)))
+                                    }
+                                    .onEnded { _ in
+                                        if let finalR = dragRatio {
+                                            let pm = Int64((finalR * 1000.0).rounded())
+                                            dragRatio = nil
+                                            let act = node.action.isEmpty ? "dock_resize" : node.action
+                                            store.send(act, value: node.id, number: pm)
+                                        }
+                                    }
+                            )
+                        BSKNodeView(node: node.children[1], store: store)
+                            .frame(width: geo.size.width, height: secondSize, alignment: .topLeading)
+                            .clipped()
+                    }
+                }
+            } else if let only = node.children.first {
+                BSKNodeView(node: only, store: store)
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                    .clipped()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct BSKDockDivider: View {
+    let vertical: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(hovering ? Color.accentColor.opacity(0.28) : Color(nsColor: .windowBackgroundColor))
+            Rectangle()
+                .fill(hovering ? Color.accentColor : Color(nsColor: .separatorColor))
+                .frame(width: vertical ? nil : 1, height: vertical ? 1 : nil)
+        }
+        .frame(width: vertical ? nil : 5, height: vertical ? 5 : nil)
+        .contentShape(Rectangle())
+        .onHover { on in
+            hovering = on
+            if on {
+                (vertical ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).push()
+            } else {
+                NSCursor.pop()
+            }
+        }
+    }
+}
+
+/// Higher-order tabbed dock leaf (`dock_leaf`) with draggable tab headers and 5-zone snap-to-split/tab drop overlay.
+struct BSKDockLeafView: View {
+    let node: BSKNode
+    let store: BSKStore<BSKWindow>
+    @State private var dropZone: String = ""
+
+    private var activePane: BSKNode? {
+        if let found = node.children.first(where: { $0.id == node.selected }) {
+            return found
+        }
+        return node.children.first
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                // Draggable tab strip header
+                HStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
+                            ForEach(node.children.indices, id: \.self) { i in
+                                let pane = node.children[i]
+                                let isActive = pane.id == activePane?.id
+                                let tint = BSKColors.resolve(pane.fg) ?? Color.accentColor
+                                HStack(spacing: 5) {
+                                    Button {
+                                        store.send("dock_select", value: "\(node.id):\(pane.id)", number: Int64(i))
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            if !pane.value.isEmpty {
+                                                Image(systemName: pane.value)
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(isActive ? tint : .secondary)
+                                            }
+                                            Text(pane.label)
+                                                .font(.system(size: 11, weight: isActive ? .semibold : .regular))
+                                                .lineLimit(1)
+                                        }
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if pane.flag {
+                                        Button {
+                                            store.send("dock_close", value: pane.id, number: 0)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 9, weight: .medium))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Close \(pane.label)")
+                                    }
+                                }
+                                .padding(.horizontal, 9)
+                                .frame(height: 26)
+                                .background(isActive ? Color(nsColor: .controlBackgroundColor) : Color.clear)
+                                .overlay(alignment: .top) {
+                                    if isActive {
+                                        Color.accentColor.frame(height: 2)
+                                    }
+                                }
+                                .draggable(pane.id)
+                                Divider().frame(height: 18)
+                            }
+                        }
+                    }
+                    .frame(height: 26)
+
+                    if node.flag {
+                        Button {
+                            store.send("new_form", value: node.id, number: 0)
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                        }
+                        .buttonStyle(.plain)
+                        .help("New Form Tab")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 26)
+                .background(Color(nsColor: .windowBackgroundColor))
+
+                Divider()
+
+                // Active pane content
+                ZStack {
+                    if let pane = activePane, let bodyNode = pane.children.first {
+                        BSKNodeView(node: bodyNode, store: store)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    } else {
+                        Color(nsColor: .controlBackgroundColor)
+                    }
+
+                    // 5-zone snap preview overlay while dragging another pane over this leaf
+                    if !dropZone.isEmpty {
+                        BSKDockDropOverlay(zone: dropZone, size: geo.size)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+            }
+            .background(Color(nsColor: .controlBackgroundColor))
+            .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+            .onDrop(of: [UTType.plainText, UTType.utf8PlainText], delegate: BSKDockDropDelegate(
+                leafId: node.id,
+                size: geo.size,
+                dropZone: $dropZone,
+                store: store
+            ))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct BSKDockDropOverlay: View {
+    let zone: String
+    let size: CGSize
+
+    var body: some View {
+        let w = size.width
+        let h = max(40, size.height - 26)
+        ZStack(alignment: .topLeading) {
+            switch zone {
+            case "left":
+                zoneBox("Snap Left").frame(width: w * 0.45, height: h)
+            case "right":
+                zoneBox("Snap Right").frame(width: w * 0.45, height: h).offset(x: w * 0.55)
+            case "top":
+                zoneBox("Snap Top").frame(width: w, height: h * 0.45)
+            case "bottom":
+                zoneBox("Snap Bottom").frame(width: w, height: h * 0.45).offset(y: h * 0.55)
+            default:
+                zoneBox("Dock as Tab").frame(width: w, height: h)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func zoneBox(_ label: String) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.accentColor.opacity(0.22))
+                .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: 2))
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(.regularMaterial, in: Capsule())
+        }
+    }
+}
+
+private struct BSKDockDropDelegate: DropDelegate {
+    let leafId: String
+    let size: CGSize
+    @Binding var dropZone: String
+    let store: BSKStore<BSKWindow>
+
+    private func computeZone(_ pt: CGPoint) -> String {
+        let rx = size.width > 0 ? pt.x / size.width : 0.5
+        let ry = size.height > 0 ? pt.y / size.height : 0.5
+        if rx < 0.24 { return "left" }
+        if rx > 0.76 { return "right" }
+        if ry < 0.24 { return "top" }
+        if ry > 0.76 { return "bottom" }
+        return "center"
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        dropZone = computeZone(info.location)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        dropZone = ""
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let zone = computeZone(info.location)
+        dropZone = ""
+        let providers = info.itemProviders(for: [UTType.plainText, UTType.utf8PlainText])
+        guard let provider = providers.first else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let paneId = obj as? String, !paneId.isEmpty else { return }
+            Task { @MainActor in
+                store.send("dock_move", value: "\(paneId):\(leafId):\(zone)", number: 0)
+            }
+        }
+        return true
+    }
+}

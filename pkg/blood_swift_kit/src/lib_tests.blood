@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.7.0 over cdecl" {
+test "runtime version matches 0.8.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000700u32
+        assert runtime_version() == 0x000800u32
         assert !capture_screenshot("")
     }
 }
@@ -100,6 +100,10 @@ test "declarative ui window with native macOS menus and v0.3 widgets encodes cle
                 ]),
                 draw_view("[{\"op\":\"rect\",\"x\":0,\"y\":0,\"w\":20,\"h\":20,\"color\":\"accent\"}]", 40.0, 20.0, "draw_tap"),
                 custom_widget("waveform", "Waveform", "{}", "wave"),
+                dock_split("root", "h", 0.25,
+                    dock_leaf("left", "p1", false, [dock_pane_tab("p1", "Structure", "list.bullet", "accent", true, heading("S"))]),
+                    dock_leaf("right", "p2", true, [dock_pane_tab("p2", "Form1", "macwindow", "blue", false, heading("F"))])
+                ),
                 spacer(),
                 menu_button("Actions", "ellipsis.circle", [menu_item("Ping", "ping", "")]),
                 popover("Info", [markdown("**BloodSwiftKit** v0.4")]),
