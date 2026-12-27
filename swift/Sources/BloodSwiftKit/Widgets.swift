@@ -98,13 +98,15 @@ struct BSKDisclosureView: View {
 
     var body: some View {
         DisclosureGroup(node.label, isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: CGFloat(node.spacing)) {
+            VStack(alignment: .leading, spacing: 2) {
                 ForEach(node.children.indices, id: \.self) { i in
                     BSKNodeView(node: node.children[i], store: store)
                 }
             }
-            .padding(.top, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { expanded = node.flag }
     }
 }

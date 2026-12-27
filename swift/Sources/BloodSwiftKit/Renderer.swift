@@ -204,19 +204,25 @@ struct BSKNodeView: View {
         case "hsplit":
             HSplitView {
                 ForEach(node.children.indices, id: \.self) { i in
-                    BSKNodeView(node: node.children[i], store: store)
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                    let child = node.children[i]
+                    if child.w > 0 {
+                        BSKNodeView(node: child, store: store)
+                            .frame(minWidth: min(CGFloat(child.w), 190), idealWidth: CGFloat(child.w), maxWidth: 420, maxHeight: .infinity, alignment: .topLeading)
+                    } else {
+                        BSKNodeView(node: child, store: store)
+                            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
                 }
             }
         case "vsplit":
             VSplitView {
                 ForEach(node.children.indices, id: \.self) { i in
                     BSKNodeView(node: node.children[i], store: store)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
         case "scroll":
-            ScrollView([.vertical, .horizontal]) {
+            ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: CGFloat(node.spacing)) {
                     ForEach(node.children.indices, id: \.self) { i in
                         BSKNodeView(node: node.children[i], store: store)
@@ -224,6 +230,7 @@ struct BSKNodeView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case "hscroll":
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .center, spacing: CGFloat(node.spacing)) {
@@ -231,7 +238,9 @@ struct BSKNodeView: View {
                         BSKNodeView(node: node.children[i], store: store)
                     }
                 }
+                .frame(alignment: .leading)
             }
+            .fixedSize(horizontal: false, vertical: true)
         case "quick_button":
             BSKQuickButtonView(node: node, action: emitAction, store: store)
         case "tab_strip":
@@ -293,7 +302,7 @@ struct BSKNodeView: View {
             Image(systemName: NSImage(systemSymbolName: name, accessibilityDescription: nil) == nil ? "questionmark.square" : name)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 20, height: 20)
+                .frame(width: 14, height: 14)
         case "button":
             Button(node.label) {
                 store.send(emitAction, value: node.value, number: node.number)
@@ -488,6 +497,7 @@ struct BSKNodeView: View {
                 }
             }
             .pickerStyle(.menu)
+            .labelsHidden()
         case "radio_group":
             Picker(node.label, selection: Binding(
                 get: { Int(node.number) },
@@ -763,6 +773,7 @@ private struct BSKCanvasView: View {
             .frame(width: cw * zoomScale, height: (ch + chromeH) * zoomScale, alignment: .topLeading)
             .padding(16)
         }
+        .frame(minWidth: 260, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
         .background(Color(nsColor: .underPageBackgroundColor))
     }
 }
