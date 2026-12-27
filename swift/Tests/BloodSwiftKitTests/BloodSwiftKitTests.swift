@@ -4,9 +4,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.4.0")
+    @Test("Version returns packed 0.5.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000400)
+        #expect(bsk_version() == 0x000500)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")

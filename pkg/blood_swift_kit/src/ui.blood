@@ -30,6 +30,16 @@ pub struct StatusItem {
     pub items: Vec<MenuItem> = []
 }
 
+/// Native macOS floating utility panel (`NSPanel`) driven by Blood's declarative UI tree.
+@derive(std.Json, Eq)
+pub struct Panel {
+    pub id: str
+    pub title: str
+    pub width: f64 = 320.0
+    pub height: f64 = 420.0
+    pub root: Node
+}
+
 /// Top-level native macOS window tree rendered by BloodSwiftKit's SwiftUI engine.
 /// Blood apps use this with zero `.swift` and zero `.m` files.
 @derive(std.Json, Eq)
@@ -43,6 +53,7 @@ pub struct Window {
     pub menus: Vec<Menu> = []
     pub status_item: Option<StatusItem> = .None
     pub sheet: Option<Node> = .None
+    pub panels: Vec<Panel> = []
     pub root: Node
 }
 
@@ -114,6 +125,43 @@ pub fn menu_separator() -> MenuItem {
 /// Native macOS top-right menu bar icon (`NSStatusItem`) with SF Symbol, optional text, tooltip, and menu.
 pub fn status_item(sf_symbol: str, title: str, tooltip: str, items: Vec<MenuItem>) -> StatusItem {
     StatusItem { symbol: sf_symbol.clone(), title: title.clone(), tooltip: tooltip.clone(), items: items.clone() }
+}
+
+/// Native macOS floating utility panel (`NSPanel`) for undockable inspectors/consoles.
+pub fn panel(id: str, title: str, width: f64, height: f64, root: Node) -> Panel {
+    Panel { id: id.clone(), title: title.clone(), width: width, height: height, root: root.clone() }
+}
+
+/// Native macOS SF Symbol + label toolbar button.
+pub fn icon_button(label: str, sf_symbol: str, action: str, value: str) -> Node {
+    Node { kind: "icon_button", label: label.clone(), text: sf_symbol.clone(), action: action.clone(), value: value.clone() }
+}
+
+/// Editable monospace code editor with line numbers, clickable breakpoint gutter, and active debug line.
+pub fn code_editor(source: str, breakpoints_csv: str, active_line: i64, action: str) -> Node {
+    Node {
+        kind: "code_editor",
+        text: source.clone(),
+        value: breakpoints_csv.clone(),
+        number: active_line,
+        action: action.clone(),
+        style: "expand",
+    }
+}
+
+/// Interactive drag-and-drop + resize-handle canvas with snap grid and zoom percentage (e.g. 100 = 1.0x).
+pub fn canvas_ex(w: f64, h: f64, grid_step: f64, show_grid: bool, zoom_pct: i64, selected: str, action: str, children: Vec<Node>) -> Node {
+    Node {
+        kind: "canvas",
+        w: w,
+        h: h,
+        spacing: grid_step,
+        number: zoom_pct,
+        style: if show_grid { "expand" } else { "nogrid" },
+        selected: selected.clone(),
+        action: action.clone(),
+        children: children.clone(),
+    }
 }
 
 /// Attach a native macOS right-click context menu to any `Node`.
@@ -210,7 +258,7 @@ pub fn disclosure_group(title: str, expanded: bool, children: Vec<Node>) -> Node
 }
 
 pub fn canvas(w: f64, h: f64, selected: str, action: str, children: Vec<Node>) -> Node {
-    Node { kind: "canvas", w: w, h: h, selected: selected.clone(), action: action.clone(), style: "expand", children: children.clone() }
+    canvas_ex(w, h, 8.0, true, 100, selected, action, children)
 }
 
 pub fn spacer() -> Node {

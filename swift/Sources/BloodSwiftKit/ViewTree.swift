@@ -61,6 +61,23 @@ public struct BSKStatusItem: Codable, Sendable, Equatable {
     }
 }
 
+/// Native macOS floating utility panel (`NSPanel`) driven by Blood's declarative UI tree.
+public struct BSKPanel: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+    public var width: Double
+    public var height: Double
+    public var root: BSKNode
+
+    public init(id: String, title: String, width: Double = 320, height: Double = 420, root: BSKNode = BSKNode(kind: "vstack")) {
+        self.id = id
+        self.title = title
+        self.width = width
+        self.height = height
+        self.root = root
+    }
+}
+
 /// Top-level window description sent from Blood to render a native SwiftUI window
 /// without writing any Swift code in the consuming Blood app.
 public struct BSKWindow: Codable, Sendable, Equatable {
@@ -73,6 +90,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     public var menus: [BSKMenu]
     public var status_item: BSKStatusItem?
     public var sheet: BSKNode?
+    public var panels: [BSKPanel]
     public var root: BSKNode
 
     public init(
@@ -85,6 +103,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         menus: [BSKMenu] = [],
         status_item: BSKStatusItem? = nil,
         sheet: BSKNode? = nil,
+        panels: [BSKPanel] = [],
         root: BSKNode = BSKNode(kind: "vstack")
     ) {
         self.app_name = app_name
@@ -96,11 +115,12 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.menus = menus
         self.status_item = status_item
         self.sheet = sheet
+        self.panels = panels
         self.root = root
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app_name, title, width, height, min_width, min_height, menus, status_item, sheet, root
+        case app_name, title, width, height, min_width, min_height, menus, status_item, sheet, panels, root
     }
 
     public init(from decoder: Decoder) throws {
@@ -114,6 +134,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.menus = try c.decodeIfPresent([BSKMenu].self, forKey: .menus) ?? []
         self.status_item = try c.decodeIfPresent(BSKStatusItem.self, forKey: .status_item)
         self.sheet = try c.decodeIfPresent(BSKNode.self, forKey: .sheet)
+        self.panels = try c.decodeIfPresent([BSKPanel].self, forKey: .panels) ?? []
         self.root = try c.decodeIfPresent(BSKNode.self, forKey: .root) ?? BSKNode(kind: "vstack")
     }
 }

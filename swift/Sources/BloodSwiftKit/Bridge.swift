@@ -231,8 +231,8 @@ public func bsk_read_result(_ buf: UnsafeMutablePointer<UInt8>?, _ len: Int) {
 
 @_cdecl("bsk_version")
 public func bsk_version() -> UInt32 {
-    // 0.4.0 packed as (major << 16) | (minor << 8) | patch
-    return (0 << 16) | (4 << 8) | 0
+    // 0.5.0 packed as (major << 16) | (minor << 8) | patch
+    return (0 << 16) | (5 << 8) | 0
 }
 
 private func copyBytes(_ ptr: UnsafePointer<UInt8>?, _ len: Int) -> Data {

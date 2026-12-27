@@ -133,6 +133,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var installedStatusItem: BSKStatusItem?
     private var statusBindings: [Int: BSKMenuItem] = [:]
+    private var floatingPanels: [String: NSPanel] = [:]
     public var lastResultData: Data = Data()
 
     private override init() {
@@ -264,7 +265,41 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         installedStatusItem = nil
         statusBindings = [:]
+        for (_, p) in floatingPanels {
+            p.orderOut(nil)
+        }
+        floatingPanels.removeAll()
         lastResultData = Data()
+    }
+
+    /// Synchronize native macOS floating utility panels (`NSPanel`) from Blood's `Window.panels`.
+    public func syncPanels(_ panels: [BSKPanel], store: BSKStore<BSKWindow>) {
+        let wantedIds = Set(panels.map { $0.id })
+        for (id, panel) in floatingPanels where !wantedIds.contains(id) {
+            panel.orderOut(nil)
+            floatingPanels.removeValue(forKey: id)
+        }
+        for spec in panels {
+            if let existing = floatingPanels[spec.id] {
+                existing.title = spec.title
+                if !existing.isVisible { existing.orderFront(nil) }
+            } else {
+                let panel = NSPanel(
+                    contentRect: NSRect(x: 0, y: 0, width: max(220, spec.width), height: max(180, spec.height)),
+                    styleMask: [.titled, .closable, .resizable, .utilityWindow],
+                    backing: .buffered,
+                    defer: false
+                )
+                panel.isReleasedWhenClosed = false
+                panel.title = spec.title
+                panel.isFloatingPanel = true
+                panel.hidesOnDeactivate = false
+                panel.contentView = NSHostingView(rootView: BSKPanelRootView(panelId: spec.id, store: store))
+                panel.center()
+                panel.orderFront(nil)
+                floatingPanels[spec.id] = panel
+            }
+        }
     }
 
     /// Install, update, or remove the top-right macOS menu bar icon (`NSStatusItem`).

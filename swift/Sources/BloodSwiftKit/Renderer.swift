@@ -38,6 +38,21 @@ public final class BSKTreeHandler: BSKAppHandler {
                 BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
             }
             BSKHost.shared.syncStatusItem(decoded.status_item)
+            BSKHost.shared.syncPanels(decoded.panels, store: store)
+        }
+    }
+}
+
+struct BSKPanelRootView: View {
+    let panelId: String
+    @ObservedObject var store: BSKStore<BSKWindow>
+
+    var body: some View {
+        if let panel = store.state.panels.first(where: { $0.id == panelId }) {
+            BSKNodeView(node: panel.root, store: store)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            EmptyView()
         }
     }
 }
@@ -206,6 +221,19 @@ struct BSKNodeView: View {
                 store.send(emitAction, value: node.value, number: node.number)
             }
             .buttonStyle(.bordered)
+        case "icon_button":
+            Button {
+                store.send(emitAction, value: node.value, number: node.number)
+            } label: {
+                if node.label.isEmpty {
+                    Image(systemName: node.text.isEmpty ? "star" : node.text)
+                } else {
+                    Label(node.label, systemImage: node.text.isEmpty ? "star" : node.text)
+                }
+            }
+            .buttonStyle(.bordered)
+        case "code_editor":
+            BSKCodeEditorView(node: node, action: emitAction, store: store)
         case "secure_field":
             BSKSecureFieldView(label: node.label, text: node.text, action: emitAction, store: store)
         case "date_picker":
@@ -554,6 +582,13 @@ private struct BSKCanvasView: View {
     let node: BSKNode
     let store: BSKStore<BSKWindow>
 
+    private var gridStep: CGFloat { node.spacing > 1 ? CGFloat(node.spacing) : 8 }
+    private var zoomScale: CGFloat {
+        let pct = node.number > 20 ? Double(node.number) : 100.0
+        return CGFloat(min(2.0, max(0.4, pct / 100.0)))
+    }
+    private var showGrid: Bool { node.style != "nogrid" }
+
     var body: some View {
         let cw = max(600, CGFloat(node.w))
         let ch = max(420, CGFloat(node.h))
@@ -562,16 +597,20 @@ private struct BSKCanvasView: View {
                 Rectangle()
                     .fill(Color(nsColor: .windowBackgroundColor))
                     .overlay(
-                        Canvas { ctx, size in
-                            let step: CGFloat = 16
-                            var x: CGFloat = step
-                            while x < size.width {
-                                var y: CGFloat = step
-                                while y < size.height {
-                                    ctx.fill(Path(CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(.secondary.opacity(0.25)))
-                                    y += step
+                        Group {
+                            if showGrid {
+                                Canvas { ctx, size in
+                                    let step = max(8, gridStep * 2)
+                                    var x: CGFloat = step
+                                    while x < size.width {
+                                        var y: CGFloat = step
+                                        while y < size.height {
+                                            ctx.fill(Path(CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(.secondary.opacity(0.28)))
+                                            y += step
+                                        }
+                                        x += step
+                                    }
                                 }
-                                x += step
                             }
                         }
                     )
@@ -579,28 +618,93 @@ private struct BSKCanvasView: View {
 
                 ForEach(node.children.indices, id: \.self) { i in
                     let child = node.children[i]
-                    let childAction = node.action.isEmpty ? "select" : node.action
-                    let childVal = child.id.isEmpty ? child.value : child.id
-                    let isSelected = !node.selected.isEmpty && childVal == node.selected
-                    BSKNodeView(node: child, store: store)
-                        .allowsHitTesting(false)
-                        .padding(2)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .stroke(
-                                    isSelected ? Color.accentColor : Color.secondary.opacity(0.35),
-                                    lineWidth: isSelected ? 2 : 1
-                                )
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            store.send(childAction, value: childVal, number: child.number)
-                        }
-                        .offset(x: CGFloat(child.x), y: CGFloat(child.y))
+                    let childId = child.id.isEmpty ? child.value : child.id
+                    let isSelected = !node.selected.isEmpty && childId == node.selected
+                    BSKCanvasItemView(
+                        child: child,
+                        childId: childId,
+                        isSelected: isSelected,
+                        selectAction: node.action.isEmpty ? "select" : node.action,
+                        gridStep: gridStep,
+                        store: store
+                    )
                 }
             }
             .frame(width: cw, height: ch, alignment: .topLeading)
+            .scaleEffect(zoomScale, anchor: .topLeading)
+            .frame(width: cw * zoomScale, height: ch * zoomScale, alignment: .topLeading)
             .padding(16)
         }
+    }
+}
+
+private struct BSKCanvasItemView: View {
+    let child: BSKNode
+    let childId: String
+    let isSelected: Bool
+    let selectAction: String
+    let gridStep: CGFloat
+    let store: BSKStore<BSKWindow>
+    @State private var dragDelta: CGSize = .zero
+    @State private var resizeDelta: CGSize = .zero
+
+    private func snap(_ v: CGFloat) -> Int {
+        let s = max(1, gridStep)
+        return Int((v / s).rounded() * s)
+    }
+
+    var body: some View {
+        let curW = max(24, CGFloat(child.w > 0 ? child.w : 120) + resizeDelta.width)
+        let curH = max(20, CGFloat(child.h > 0 ? child.h : 32) + resizeDelta.height)
+        ZStack(alignment: .bottomTrailing) {
+            BSKNodeView(node: child, store: store)
+                .allowsHitTesting(false)
+                .frame(width: curW, height: curH, alignment: .topLeading)
+                .padding(2)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(
+                            isSelected ? Color.accentColor : Color.secondary.opacity(0.35),
+                            lineWidth: isSelected ? 2 : 1
+                        )
+                )
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    store.send(selectAction, value: childId, number: child.number)
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 3)
+                        .onChanged { val in
+                            dragDelta = val.translation
+                        }
+                        .onEnded { val in
+                            let nx = max(0, snap(CGFloat(child.x) + val.translation.width))
+                            let ny = max(0, snap(CGFloat(child.y) + val.translation.height))
+                            dragDelta = .zero
+                            store.send("canvas_move", value: "\(childId):\(nx):\(ny)", number: 0)
+                        }
+                )
+
+            if isSelected {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(width: 10, height: 10)
+                    .cornerRadius(2)
+                    .offset(x: 4, y: 4)
+                    .gesture(
+                        DragGesture(minimumDistance: 2)
+                            .onChanged { val in
+                                resizeDelta = val.translation
+                            }
+                            .onEnded { val in
+                                let nw = max(32, snap(CGFloat(child.w > 0 ? child.w : 120) + val.translation.width))
+                                let nh = max(24, snap(CGFloat(child.h > 0 ? child.h : 32) + val.translation.height))
+                                resizeDelta = .zero
+                                store.send("canvas_resize", value: "\(childId):\(nw):\(nh)", number: 0)
+                            }
+                    )
+            }
+        }
+        .offset(x: CGFloat(child.x) + dragDelta.width, y: CGFloat(child.y) + dragDelta.height)
     }
 }

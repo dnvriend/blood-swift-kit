@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.4.0 over cdecl" {
+test "runtime version matches 0.5.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000400u32
+        assert runtime_version() == 0x000500u32
     }
 }
 
@@ -87,9 +87,11 @@ test "declarative ui window with native macOS menus and v0.3 widgets encodes cle
             menu_item("Show Window", "show", ""),
         ])),
         sheet: .Some(vstack(8.0, 12.0, [heading("Sheet")])),
+        panels: [panel("console", "Build Output", 480.0, 260.0, code_editor("fn main() {}", "1", 1, "code"))],
         root: vstack(12.0, 16.0, [
             toolbar([
                 heading("Header"),
+                icon_button("Run", "play.fill", "run", ""),
                 spacer(),
                 menu_button("Actions", "ellipsis.circle", [menu_item("Ping", "ping", "")]),
                 popover("Info", [markdown("**BloodSwiftKit** v0.4")]),
@@ -100,7 +102,8 @@ test "declarative ui window with native macOS menus and v0.3 widgets encodes cle
             hsplit([
                 with_frame(list(["One", "Two"], "One", "pick"), 200.0, 0.0),
                 vsplit([
-                    canvas(600.0, 400.0, "btn1", "select", [
+                    canvas(300.0, 200.0, "", "select", []),
+                    canvas_ex(600.0, 400.0, 8.0, true, 100, "btn1", "select", [
                         placed(primary_button("Save", "save", ""), "btn1", 20.0, 20.0, 100.0, 32.0),
                         placed(destructive_button("Delete", "del", ""), "btn2", 140.0, 20.0, 100.0, 32.0),
                     ]),

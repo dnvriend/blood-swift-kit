@@ -291,3 +291,68 @@ struct BSKOutlineRowView: View {
         }
     }
 }
+
+
+/// Editable monospace code editor with clickable breakpoint gutter and active debug line highlight.
+struct BSKCodeEditorView: View {
+    let node: BSKNode
+    let action: String
+    let store: BSKStore<BSKWindow>
+    @State private var draft: String = ""
+
+    private var breakpoints: Set<Int> {
+        Set(node.value.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) })
+    }
+
+    private var lineCount: Int {
+        max(1, draft.components(separatedBy: "\n").count)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .trailing, spacing: 0) {
+                    ForEach(1...lineCount, id: \.self) { line in
+                        let hasBp = breakpoints.contains(line)
+                        let isActive = Int(node.number) == line && line > 0
+                        Button {
+                            let bpAct = action.isEmpty ? "breakpoint" : "\(action)_bp"
+                            store.send(bpAct, value: "\(line)", number: Int64(line))
+                        } label: {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(hasBp ? Color.red : Color.clear)
+                                    .frame(width: 7, height: 7)
+                                Text("\(line)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(isActive ? Color.accentColor : .secondary)
+                            }
+                            .padding(.horizontal, 6)
+                            .frame(height: 17)
+                            .background(isActive ? Color.accentColor.opacity(0.18) : Color.clear)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .frame(width: 46)
+            .background(Color(nsColor: .controlBackgroundColor))
+
+            Divider()
+
+            TextEditor(text: $draft)
+                .font(.system(size: 12, design: .monospaced))
+                .onAppear { draft = node.text }
+                .onChange(of: node.text) { _, newValue in
+                    if draft != newValue { draft = newValue }
+                }
+                .onChange(of: draft) { _, newValue in
+                    if newValue != node.text && !action.isEmpty {
+                        store.send(action, value: newValue, number: 0)
+                    }
+                }
+        }
+        .border(.separator)
+    }
+}
