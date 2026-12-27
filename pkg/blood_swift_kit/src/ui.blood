@@ -50,6 +50,8 @@ pub struct Window {
     pub height: f64 = 720.0
     pub min_width: f64 = 640.0
     pub min_height: f64 = 420.0
+    pub appearance: str = "dark"
+    pub control_size: str = "regular"
     pub menus: Vec<Menu> = []
     pub status_item: Option<StatusItem> = .None
     pub sheet: Option<Node> = .None
@@ -80,6 +82,12 @@ pub struct Node {
     pub spacing: f64 = 8.0
     pub padding: f64 = 0.0
     pub style: str = ""
+    pub bg: str = ""
+    pub fg: str = ""
+    pub border: str = ""
+    pub radius: f64 = 0.0
+    pub tooltip: str = ""
+    pub disabled: bool = false
     pub children: Vec<Node> = []
 }
 
@@ -162,6 +170,78 @@ pub fn canvas_ex(w: f64, h: f64, grid_step: f64, show_grid: bool, zoom_pct: i64,
         action: action.clone(),
         children: children.clone(),
     }
+}
+
+/// Framed Delphi-style form designer canvas with window title bar, 8 selection handles, snap-to-grid, and zoom.
+pub fn canvas_form(form_id: str, form_title: str, w: f64, h: f64, grid_step: f64, show_grid: bool, zoom_pct: i64, selected: str, action: str, children: Vec<Node>) -> Node {
+    Node {
+        kind: "canvas",
+        id: form_id.clone(),
+        label: form_title.clone(),
+        w: w,
+        h: h,
+        spacing: grid_step,
+        number: zoom_pct,
+        style: if show_grid { "expand" } else { "nogrid" },
+        selected: selected.clone(),
+        action: action.clone(),
+        children: children.clone(),
+    }
+}
+
+/// Compact 24x24 IDE quick-action toolbar icon button with hover highlight, tint, and tooltip.
+pub fn quick_button(sf_symbol: str, tooltip: str, tint: str, action: str, value: str, disabled: bool) -> Node {
+    Node {
+        kind: "quick_button",
+        text: sf_symbol.clone(),
+        fg: tint.clone(),
+        tooltip: tooltip.clone(),
+        action: action.clone(),
+        value: value.clone(),
+        disabled: disabled,
+    }
+}
+
+/// Compact Delphi-style top or bottom tab strip (`placement`: `"top"` or `"bottom"`).
+pub fn tab_strip(items: Vec<str>, icons: Vec<str>, selected: str, placement: str, action: str) -> Node {
+    Node {
+        kind: "tab_strip",
+        items: items.clone(),
+        columns: icons.clone(),
+        selected: selected.clone(),
+        style: placement.clone(),
+        action: action.clone(),
+    }
+}
+
+/// Compact 22px IDE row with SF Symbol, color tint, indent, selection highlight, and click action.
+pub fn icon_row(label: str, sf_symbol: str, tint: str, indent: f64, selected: bool, tooltip: str, action: str, value: str) -> Node {
+    Node {
+        kind: "icon_row",
+        label: label.clone(),
+        text: sf_symbol.clone(),
+        fg: tint.clone(),
+        x: indent,
+        flag: selected,
+        tooltip: tooltip.clone(),
+        action: action.clone(),
+        value: value.clone(),
+    }
+}
+
+/// Horizontal scroll container (ideal for document tabs and non-visual component trays).
+pub fn hscroll(spacing: f64, children: Vec<Node>) -> Node {
+    Node { kind: "hscroll", spacing: spacing, children: children.clone() }
+}
+
+/// Tier-2 custom 2D vector widget drawn in pure Blood via JSON draw commands on SwiftUI Canvas.
+pub fn draw_view(commands_json: str, w: f64, h: f64, action: str) -> Node {
+    Node { kind: "draw_view", text: commands_json.clone(), w: w, h: h, action: action.clone() }
+}
+
+/// Tier-3 custom native widget resolved through `BSKWidgetRegistry` by `custom_kind`.
+pub fn custom_widget(custom_kind: str, label: str, props_json: str, action: str) -> Node {
+    Node { kind: "custom", value: custom_kind.clone(), label: label.clone(), text: props_json.clone(), action: action.clone(), style: "expand" }
 }
 
 /// Attach a native macOS right-click context menu to any `Node`.
@@ -404,6 +484,27 @@ pub fn with_frame(node: Node, w: f64, h: f64) -> Node {
 pub fn with_style(node: Node, style: str) -> Node {
     let out = node.clone()
     out.style = style.clone()
+    out
+}
+
+pub fn with_chrome(node: Node, bg: str, fg: str, border: str, radius: f64) -> Node {
+    let out = node.clone()
+    out.bg = bg.clone()
+    out.fg = fg.clone()
+    out.border = border.clone()
+    out.radius = radius
+    out
+}
+
+pub fn with_tooltip(node: Node, tip: str) -> Node {
+    let out = node.clone()
+    out.tooltip = tip.clone()
+    out
+}
+
+pub fn with_disabled(node: Node, disabled: bool) -> Node {
+    let out = node.clone()
+    out.disabled = disabled
     out
 }
 

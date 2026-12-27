@@ -34,12 +34,30 @@ public final class BSKTreeHandler: BSKAppHandler {
         if let decoded = try? BSKWire.decode(BSKWindow.self, from: data) {
             store.state = decoded
             window.title = decoded.title
+            BSKHost.shared.syncAppearance(decoded.appearance)
             if !decoded.menus.isEmpty {
                 BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
             }
             BSKHost.shared.syncStatusItem(decoded.status_item)
             BSKHost.shared.syncPanels(decoded.panels, store: store)
         }
+    }
+}
+
+private func bskColorScheme(_ appearance: String) -> ColorScheme? {
+    switch appearance.lowercased() {
+    case "light": return .light
+    case "system", "auto": return nil
+    default: return .dark
+    }
+}
+
+private func bskControlSize(_ size: String) -> ControlSize {
+    switch size.lowercased() {
+    case "mini": return .mini
+    case "small": return .small
+    case "large": return .large
+    default: return .regular
     }
 }
 
@@ -51,6 +69,8 @@ struct BSKPanelRootView: View {
         if let panel = store.state.panels.first(where: { $0.id == panelId }) {
             BSKNodeView(node: panel.root, store: store)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .controlSize(bskControlSize(store.state.control_size))
+                .preferredColorScheme(bskColorScheme(store.state.appearance))
         } else {
             EmptyView()
         }
@@ -62,7 +82,11 @@ private struct BSKTreeRootView: View {
 
     var body: some View {
         BSKNodeView(node: store.state.root, store: store)
+            .font(store.state.control_size == "small" ? .system(size: 12) : nil)
+            .controlSize(bskControlSize(store.state.control_size))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .preferredColorScheme(bskColorScheme(store.state.appearance))
             .sheet(isPresented: Binding(
                 get: { store.state.sheet != nil },
                 set: { open in if !open { store.send("sheet_dismiss") } }
@@ -73,6 +97,7 @@ private struct BSKTreeRootView: View {
                     }
                     .padding(20)
                     .frame(minWidth: 360, minHeight: 180)
+                    .preferredColorScheme(bskColorScheme(store.state.appearance))
                 }
             }
     }
@@ -88,7 +113,7 @@ struct BSKNodeView: View {
     private var sizedHeight: CGFloat? { node.h > 0 ? CGFloat(node.h) : nil }
 
     var body: some View {
-        let base = content
+        let framed = content
             .padding(CGFloat(node.padding))
             .frame(
                 width: sizedWidth,
@@ -100,8 +125,9 @@ struct BSKNodeView: View {
                 maxHeight: node.style == "expand" && sizedHeight == nil ? .infinity : nil,
                 alignment: .topLeading
             )
+        let styled = applyChrome(framed)
         if !node.menu_items.isEmpty && node.kind != "menu_button" {
-            base.contextMenu {
+            styled.contextMenu {
                 ForEach(node.menu_items.indices, id: \.self) { i in
                     let item = node.menu_items[i]
                     if item.separator {
@@ -115,8 +141,39 @@ struct BSKNodeView: View {
                 }
             }
         } else {
-            base
+            styled
         }
+    }
+
+    @ViewBuilder
+    private func applyChrome<V: View>(_ view: V) -> some View {
+        let bgCol = BSKColors.resolve(node.bg)
+        let fgCol = BSKColors.resolve(node.fg)
+        let borderCol = BSKColors.resolve(node.border)
+        let r = CGFloat(max(0, node.radius))
+
+        view
+            .foregroundStyle(fgCol ?? .primary)
+            .background {
+                if let bgCol {
+                    if r > 0 {
+                        RoundedRectangle(cornerRadius: r).fill(bgCol)
+                    } else {
+                        Rectangle().fill(bgCol)
+                    }
+                }
+            }
+            .overlay {
+                if let borderCol {
+                    if r > 0 {
+                        RoundedRectangle(cornerRadius: r).strokeBorder(borderCol, lineWidth: 1)
+                    } else {
+                        Rectangle().strokeBorder(borderCol, lineWidth: 1)
+                    }
+                }
+            }
+            .disabled(node.disabled)
+            .help(node.tooltip)
     }
 
     @ViewBuilder
@@ -166,6 +223,37 @@ struct BSKNodeView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        case "hscroll":
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .center, spacing: CGFloat(node.spacing)) {
+                    ForEach(node.children.indices, id: \.self) { i in
+                        BSKNodeView(node: node.children[i], store: store)
+                    }
+                }
+            }
+        case "quick_button":
+            BSKQuickButtonView(node: node, action: emitAction, store: store)
+        case "tab_strip":
+            BSKTabStripView(node: node, action: emitAction, store: store)
+        case "icon_row":
+            BSKIconRowView(node: node, action: emitAction, store: store)
+        case "draw_view":
+            BSKDrawView(node: node, action: emitAction, store: store)
+        case "custom":
+            if let built = BSKWidgetRegistry.shared.build(node.value, node: node, store: store) {
+                built
+            } else {
+                VStack(spacing: 4) {
+                    Image(systemName: "puzzlepiece.extension").foregroundStyle(.secondary)
+                    Text(node.label.isEmpty ? "Custom: \(node.value)" : node.label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
             }
         case "card":
             GroupBox(label: Text(node.label).font(.headline)) {
@@ -585,56 +673,97 @@ private struct BSKCanvasView: View {
     private var gridStep: CGFloat { node.spacing > 1 ? CGFloat(node.spacing) : 8 }
     private var zoomScale: CGFloat {
         let pct = node.number > 20 ? Double(node.number) : 100.0
-        return CGFloat(min(2.0, max(0.4, pct / 100.0)))
+        return CGFloat(min(2.0, max(0.35, pct / 100.0)))
     }
     private var showGrid: Bool { node.style != "nogrid" }
+    private var isFormSelected: Bool { !node.id.isEmpty && node.selected == node.id }
 
     var body: some View {
-        let cw = max(600, CGFloat(node.w))
-        let ch = max(420, CGFloat(node.h))
+        let cw = max(320, CGFloat(node.w))
+        let ch = max(240, CGFloat(node.h))
+        let hasChrome = !node.label.isEmpty
+        let chromeH: CGFloat = hasChrome ? 28 : 0
         ScrollView([.horizontal, .vertical]) {
-            ZStack(alignment: .topLeading) {
-                Rectangle()
-                    .fill(Color(nsColor: .windowBackgroundColor))
-                    .overlay(
-                        Group {
-                            if showGrid {
-                                Canvas { ctx, size in
-                                    let step = max(8, gridStep * 2)
-                                    var x: CGFloat = step
-                                    while x < size.width {
-                                        var y: CGFloat = step
-                                        while y < size.height {
-                                            ctx.fill(Path(CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(.secondary.opacity(0.28)))
-                                            y += step
+            VStack(spacing: 0) {
+                if hasChrome {
+                    HStack(spacing: 6) {
+                        Image(systemName: "macwindow").foregroundStyle(Color.accentColor)
+                        Text(node.label).font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        Text("\(Int(cw)) × \(Int(ch))")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: chromeH)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if !node.id.isEmpty {
+                            store.send(node.action.isEmpty ? "select" : node.action, value: node.id, number: 0)
+                        }
+                    }
+                    Divider()
+                }
+                ZStack(alignment: .topLeading) {
+                    Rectangle()
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                        .overlay(
+                            Group {
+                                if showGrid {
+                                    Canvas { ctx, size in
+                                        let step = max(6, gridStep)
+                                        var dots = Path()
+                                        var x: CGFloat = step
+                                        while x < size.width {
+                                            var y: CGFloat = step
+                                            while y < size.height {
+                                                dots.addRect(CGRect(x: x, y: y, width: 1.2, height: 1.2))
+                                                y += step
+                                            }
+                                            x += step
                                         }
-                                        x += step
+                                        ctx.fill(dots, with: .color(.secondary.opacity(0.45)))
                                     }
                                 }
                             }
+                        )
+                        .onTapGesture {
+                            if !node.id.isEmpty {
+                                store.send(node.action.isEmpty ? "select" : node.action, value: node.id, number: 0)
+                            }
                         }
-                    )
-                    .border(.separator)
 
-                ForEach(node.children.indices, id: \.self) { i in
-                    let child = node.children[i]
-                    let childId = child.id.isEmpty ? child.value : child.id
-                    let isSelected = !node.selected.isEmpty && childId == node.selected
-                    BSKCanvasItemView(
-                        child: child,
-                        childId: childId,
-                        isSelected: isSelected,
-                        selectAction: node.action.isEmpty ? "select" : node.action,
-                        gridStep: gridStep,
-                        store: store
-                    )
+                    ForEach(node.children.indices, id: \.self) { i in
+                        let child = node.children[i]
+                        let childId = child.id.isEmpty ? child.value : child.id
+                        let isSelected = !node.selected.isEmpty && childId == node.selected
+                        BSKCanvasItemView(
+                            child: child,
+                            childId: childId,
+                            isSelected: isSelected,
+                            selectAction: node.action.isEmpty ? "select" : node.action,
+                            gridStep: gridStep,
+                            store: store
+                        )
+                    }
                 }
+                .frame(width: cw, height: ch, alignment: .topLeading)
+                .clipped()
             }
-            .frame(width: cw, height: ch, alignment: .topLeading)
+            .frame(width: cw)
+            .overlay(
+                Rectangle().strokeBorder(
+                    isFormSelected ? Color.accentColor : Color(nsColor: .separatorColor),
+                    lineWidth: isFormSelected ? 2 : 1
+                )
+            )
+            .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
             .scaleEffect(zoomScale, anchor: .topLeading)
-            .frame(width: cw * zoomScale, height: ch * zoomScale, alignment: .topLeading)
+            .frame(width: cw * zoomScale, height: (ch + chromeH) * zoomScale, alignment: .topLeading)
             .padding(16)
         }
+        .background(Color(nsColor: .underPageBackgroundColor))
     }
 }
 
@@ -661,12 +790,11 @@ private struct BSKCanvasItemView: View {
                 .allowsHitTesting(false)
                 .frame(width: curW, height: curH, alignment: .topLeading)
                 .padding(2)
-                .background(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(
-                            isSelected ? Color.accentColor : Color.secondary.opacity(0.35),
-                            lineWidth: isSelected ? 2 : 1
-                        )
+                .overlay(
+                    Rectangle().stroke(
+                        isSelected ? Color.accentColor : Color.secondary.opacity(0.28),
+                        lineWidth: isSelected ? 1.5 : 0.75
+                    )
                 )
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -686,10 +814,12 @@ private struct BSKCanvasItemView: View {
                 )
 
             if isSelected {
+                // 8 Delphi selection handles (corners + edge midpoints)
+                BSKSelectionHandles(width: curW, height: curH)
+                // Interactive bottom-right resize handle
                 Rectangle()
                     .fill(Color.accentColor)
-                    .frame(width: 10, height: 10)
-                    .cornerRadius(2)
+                    .frame(width: 9, height: 9)
                     .offset(x: 4, y: 4)
                     .gesture(
                         DragGesture(minimumDistance: 2)
@@ -706,5 +836,29 @@ private struct BSKCanvasItemView: View {
             }
         }
         .offset(x: CGFloat(child.x) + dragDelta.width, y: CGFloat(child.y) + dragDelta.height)
+    }
+}
+
+private struct BSKSelectionHandles: View {
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        let positions: [(CGFloat, CGFloat)] = [
+            (0, 0), (width / 2, 0), (width, 0),
+            (0, height / 2), (width, height / 2),
+            (0, height), (width / 2, height)
+        ]
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<positions.count, id: \.self) { idx in
+                let p = positions[idx]
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(width: 6, height: 6)
+                    .position(x: p.0, y: p.1)
+            }
+        }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
     }
 }

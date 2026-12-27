@@ -177,5 +177,5 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.5.0"
+    "0.6.0"
 }

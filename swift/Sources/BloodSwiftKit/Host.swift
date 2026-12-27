@@ -134,6 +134,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var installedStatusItem: BSKStatusItem?
     private var statusBindings: [Int: BSKMenuItem] = [:]
     private var floatingPanels: [String: NSPanel] = [:]
+    private var currentAppearance: String = "dark"
     public var lastResultData: Data = Data()
 
     private override init() {
@@ -272,6 +273,22 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lastResultData = Data()
     }
 
+    /// Apply native macOS Light / Dark / System appearance to main window and floating panels.
+    public func syncAppearance(_ mode: String) {
+        currentAppearance = mode
+        let nsAppAppearance: NSAppearance? = {
+            switch mode.lowercased() {
+            case "light": return NSAppearance(named: .aqua)
+            case "system", "auto": return nil
+            default: return NSAppearance(named: .darkAqua)
+            }
+        }()
+        window?.appearance = nsAppAppearance
+        for (_, panel) in floatingPanels {
+            panel.appearance = nsAppAppearance
+        }
+    }
+
     /// Synchronize native macOS floating utility panels (`NSPanel`) from Blood's `Window.panels`.
     public func syncPanels(_ panels: [BSKPanel], store: BSKStore<BSKWindow>) {
         let wantedIds = Set(panels.map { $0.id })
@@ -294,6 +311,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 panel.title = spec.title
                 panel.isFloatingPanel = true
                 panel.hidesOnDeactivate = false
+                panel.appearance = window?.appearance
                 panel.contentView = NSHostingView(rootView: BSKPanelRootView(panelId: spec.id, store: store))
                 panel.center()
                 panel.orderFront(nil)

@@ -87,6 +87,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     public var height: Double
     public var min_width: Double
     public var min_height: Double
+    public var appearance: String
+    public var control_size: String
     public var menus: [BSKMenu]
     public var status_item: BSKStatusItem?
     public var sheet: BSKNode?
@@ -100,6 +102,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         height: Double = 720,
         min_width: Double = 640,
         min_height: Double = 420,
+        appearance: String = "dark",
+        control_size: String = "regular",
         menus: [BSKMenu] = [],
         status_item: BSKStatusItem? = nil,
         sheet: BSKNode? = nil,
@@ -112,6 +116,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.height = height
         self.min_width = min_width
         self.min_height = min_height
+        self.appearance = appearance
+        self.control_size = control_size
         self.menus = menus
         self.status_item = status_item
         self.sheet = sheet
@@ -120,7 +126,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app_name, title, width, height, min_width, min_height, menus, status_item, sheet, panels, root
+        case app_name, title, width, height, min_width, min_height, appearance, control_size
+        case menus, status_item, sheet, panels, root
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,6 +138,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 720
         self.min_width = try c.decodeIfPresent(Double.self, forKey: .min_width) ?? 640
         self.min_height = try c.decodeIfPresent(Double.self, forKey: .min_height) ?? 420
+        self.appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
+        self.control_size = try c.decodeIfPresent(String.self, forKey: .control_size) ?? "regular"
         self.menus = try c.decodeIfPresent([BSKMenu].self, forKey: .menus) ?? []
         self.status_item = try c.decodeIfPresent(BSKStatusItem.self, forKey: .status_item)
         self.sheet = try c.decodeIfPresent(BSKNode.self, forKey: .sheet)
@@ -161,6 +170,12 @@ public struct BSKNode: Codable, Sendable, Equatable {
     public var spacing: Double
     public var padding: Double
     public var style: String
+    public var bg: String
+    public var fg: String
+    public var border: String
+    public var radius: Double
+    public var tooltip: String
+    public var disabled: Bool
     public var children: [BSKNode]
 
     public init(
@@ -184,6 +199,12 @@ public struct BSKNode: Codable, Sendable, Equatable {
         spacing: Double = 8,
         padding: Double = 0,
         style: String = "",
+        bg: String = "",
+        fg: String = "",
+        border: String = "",
+        radius: Double = 0,
+        tooltip: String = "",
+        disabled: Bool = false,
         children: [BSKNode] = []
     ) {
         self.kind = kind
@@ -206,12 +227,19 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.spacing = spacing
         self.padding = padding
         self.style = style
+        self.bg = bg
+        self.fg = fg
+        self.border = border
+        self.radius = radius
+        self.tooltip = tooltip
+        self.disabled = disabled
         self.children = children
     }
 
     private enum CodingKeys: String, CodingKey {
         case kind, id, label, text, value, action, number, flag, selected
-        case items, columns, rows, menu_items, x, y, w, h, spacing, padding, style, children
+        case items, columns, rows, menu_items, x, y, w, h, spacing, padding, style
+        case bg, fg, border, radius, tooltip, disabled, children
     }
 
     public init(from decoder: Decoder) throws {
@@ -236,6 +264,12 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.spacing = try c.decodeIfPresent(Double.self, forKey: .spacing) ?? 8
         self.padding = try c.decodeIfPresent(Double.self, forKey: .padding) ?? 0
         self.style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
+        self.bg = try c.decodeIfPresent(String.self, forKey: .bg) ?? ""
+        self.fg = try c.decodeIfPresent(String.self, forKey: .fg) ?? ""
+        self.border = try c.decodeIfPresent(String.self, forKey: .border) ?? ""
+        self.radius = try c.decodeIfPresent(Double.self, forKey: .radius) ?? 0
+        self.tooltip = try c.decodeIfPresent(String.self, forKey: .tooltip) ?? ""
+        self.disabled = try c.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
         self.children = try c.decodeIfPresent([BSKNode].self, forKey: .children) ?? []
     }
 }
