@@ -92,8 +92,10 @@ public func bsk_open_folder(_ titlePtr: UnsafePointer<UInt8>?, _ titleLen: Int) 
         return MainActor.assumeIsolated {
             let panel = NSOpenPanel()
             if !title.isEmpty { panel.title = title }
+            panel.prompt = "Choose"
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
             panel.allowsMultipleSelection = false
             guard panel.runModal() == .OK, let path = panel.url?.path else {
                 BSKHost.shared.lastResultData = Data()

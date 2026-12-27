@@ -92,11 +92,20 @@ private struct BSKTreeRootView: View {
                 set: { open in if !open { store.send("sheet_dismiss") } }
             )) {
                 if let sheetNode = store.state.sheet {
+                    let sheetW: CGFloat? = sheetNode.w > 0 ? CGFloat(sheetNode.w) : nil
+                    let sheetH: CGFloat? = sheetNode.h > 0 ? CGFloat(sheetNode.h) : nil
                     VStack(alignment: .leading, spacing: 12) {
                         BSKNodeView(node: sheetNode, store: store)
                     }
                     .padding(20)
-                    .frame(minWidth: 360, minHeight: 180)
+                    .frame(
+                        minWidth: sheetW ?? 380,
+                        idealWidth: sheetW,
+                        minHeight: sheetH ?? 200,
+                        idealHeight: sheetH
+                    )
+                    .font(store.state.control_size == "small" ? .system(size: 12) : nil)
+                    .controlSize(bskControlSize(store.state.control_size))
                     .preferredColorScheme(bskColorScheme(store.state.appearance))
                 }
             }
