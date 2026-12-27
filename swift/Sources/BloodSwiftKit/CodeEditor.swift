@@ -157,9 +157,51 @@ final class BSKLineNumberRulerView: NSRulerView {
     }
 }
 
-/// Native `NSTextView` subclass with built-in macOS completion popup (`Esc` / `Ctrl+Space` / `.`) and smart indentation.
+/// Native `NSTextView` subclass with built-in macOS completion popup (`Esc` / `Ctrl+Space` / `.`),
+/// smart indentation, and crisp wavy red/amber Bezier squigglies under diagnostic spans.
 final class BSKCodeTextView: NSTextView {
     var completionItems: [String] = []
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let storage = textStorage,
+              let lm = layoutManager,
+              let tc = textContainer else { return }
+        let origin = textContainerOrigin
+        let visibleGlyphs = lm.glyphRange(forBoundingRect: dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
+        let charRange = lm.characterRange(forGlyphRange: visibleGlyphs, actualGlyphRange: nil)
+        storage.enumerateAttribute(.bskDiagSeverity, in: charRange, options: []) { value, range, _ in
+            guard let sev = value as? String, !sev.isEmpty else { return }
+            let gRange = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard gRange.length > 0 else { return }
+            lm.enumerateEnclosingRects(
+                forGlyphRange: gRange,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                in: tc
+            ) { rect, _ in
+                let y = rect.maxY + origin.y - 1.5
+                let minX = rect.minX + origin.x
+                let maxX = max(minX + 6, rect.maxX + origin.x)
+                let path = NSBezierPath()
+                let step: CGFloat = 3.0
+                let amp: CGFloat = 1.6
+                var x = minX
+                var up = true
+                path.move(to: NSPoint(x: x, y: y))
+                while x < maxX {
+                    let nx = min(maxX, x + step)
+                    let ny = up ? y - amp : y + amp
+                    path.line(to: NSPoint(x: nx, y: ny))
+                    x = nx
+                    up.toggle()
+                }
+                let color: NSColor = (sev == "warning") ? .systemOrange : .systemRed
+                color.setStroke()
+                path.lineWidth = 1.25
+                path.stroke()
+            }
+        }
+    }
 
     override func completions(
         forPartialWordRange charRange: NSRange,
@@ -386,10 +428,8 @@ struct BSKCodeEditorView: NSViewRepresentable {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .textBackgroundColor
 
-        let tv = BSKCodeTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-        let lm = BSKCodeLayoutManager()
-        tv.textContainer?.replaceLayoutManager(lm)
-        context.coordinator.layoutManager = lm
+        let tv = BSKCodeTextView(usingTextLayoutManager: false)
+        tv.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
         tv.minSize = NSSize(width: 0, height: 0)
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isEditable = true
