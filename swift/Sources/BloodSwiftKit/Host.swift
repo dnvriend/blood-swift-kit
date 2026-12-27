@@ -203,10 +203,22 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         self.window = win
-        win.center()
+        let slug = slugify(config.appName)
+        let autosaveName = "BSKWindow.\(slug)"
+        win.setFrameAutosaveName(autosaveName)
+        if !win.setFrameUsingName(autosaveName) {
+            win.center()
+        }
         win.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps: true)
         registerLiveApp(appName: config.appName, title: win.title, size: win.frame.size)
+    }
+
+    public func windowDidResize(_ notification: Notification) {
+        guard let win = window, !updating else { return }
+        let w = Int(win.frame.size.width.rounded())
+        let h = Int(win.frame.size.height.rounded())
+        emit("window_resize", value: "\(w):\(h)", number: 0)
     }
 
     public func present(data: Data) {

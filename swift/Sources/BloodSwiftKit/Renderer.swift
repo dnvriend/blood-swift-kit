@@ -211,6 +211,7 @@ struct BSKNodeView: View {
                     } else {
                         BSKNodeView(node: child, store: store)
                             .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .clipped()
                     }
                 }
             }
