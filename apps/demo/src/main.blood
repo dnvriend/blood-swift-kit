@@ -1,10 +1,11 @@
 namespace blood_swift_kit_demo
 
+/// 100% pure Blood native macOS SwiftUI app — ZERO `.swift` files, ZERO `.m` files!
 @derive(std.Json, Eq)
 pub struct DemoState {
-    pub title: str = "BloodSwiftKit Demo"
+    pub title: str = "BloodSwiftKit Demo (100% Blood)"
     pub count: i64 = 0
-    pub status: str = "100% Blood · Zero Swift · Zero Objective-C"
+    pub status: str = "Native macOS Menu Bar · Zero Swift · Zero Obj-C"
 }
 
 pub fn reduce(state: DemoState, ev: blood_swift_kit.EventEnvelope) -> DemoState {
@@ -24,7 +25,7 @@ pub fn reduce(state: DemoState, ev: blood_swift_kit.EventEnvelope) -> DemoState 
             count: 0,
             status: "Reset by Blood",
         },
-        _ => state.clone(),
+        _ => state,
     }
 }
 
@@ -32,26 +33,29 @@ pub fn view(state: DemoState) -> blood_swift_kit.Window {
     blood_swift_kit.Window {
         app_name: "BloodSwiftKit Demo",
         title: state.title.clone(),
-        width: 520.0,
-        height: 360.0,
-        min_width: 420.0,
-        min_height: 280.0,
-        root: blood_swift_kit.vstack(16.0, 24.0, [
-            blood_swift_kit.toolbar([
-                blood_swift_kit.heading(state.title),
-                blood_swift_kit.spacer(),
-                blood_swift_kit.badge("v0.2.0"),
+        width: 480.0,
+        height: 300.0,
+        min_width: 400.0,
+        min_height: 240.0,
+        menus: [
+            blood_swift_kit.menu("Counter", [
+                blood_swift_kit.menu_item("Increment", "inc", "+"),
+                blood_swift_kit.menu_item("Decrement", "dec", "-"),
+                blood_swift_kit.menu_separator(),
+                blood_swift_kit.menu_item("Reset", "reset", "0"),
+                blood_swift_kit.menu_item("Copy Count", "copy", "c"),
             ]),
-            blood_swift_kit.divider(),
+        ],
+        root: blood_swift_kit.vstack(18.0, 28.0, [
+            blood_swift_kit.heading(state.title.clone()),
             blood_swift_kit.text("${state.count}", "metric"),
             blood_swift_kit.hstack(12.0, 0.0, [
-                blood_swift_kit.button("-1", "dec", ""),
+                blood_swift_kit.button("−1", "dec", ""),
                 blood_swift_kit.button("Reset", "reset", ""),
                 blood_swift_kit.primary_button("+1", "inc", ""),
-                blood_swift_kit.spacer(),
-                blood_swift_kit.button("Quit", "quit", ""),
             ]),
-            blood_swift_kit.caption(state.status),
+            blood_swift_kit.divider(),
+            blood_swift_kit.caption(state.status.clone()),
         ]),
     }
 }
@@ -61,7 +65,7 @@ pub fn main() -> u8 {
         blood_swift_kit.prepare("BloodSwiftKit Demo", "")
         blood_swift_kit.set_poll_ms(0)
         let state = DemoState {}
-        blood_swift_kit.render(view(state))
+        blood_swift_kit.render(view(state.clone()))
         loop {
             match blood_swift_kit.next_event() {
                 .None => return 0,
@@ -70,8 +74,37 @@ pub fn main() -> u8 {
                         blood_swift_kit.close()
                         return 0
                     }
+                    if ev.action == "copy" {
+                        blood_swift_kit.clipboard_set("${state.count}")
+                        state.status = "Copied ${state.count} to macOS clipboard"
+                        blood_swift_kit.render(view(state.clone()))
+                        continue
+                    }
+                    if ev.action == "open_file" {
+                        match blood_swift_kit.open_file_dialog("Open", "json") {
+                            .Some(p) => state.status = "Opened ${p}",
+                            .None => (),
+                        }
+                        blood_swift_kit.render(view(state.clone()))
+                        continue
+                    }
+                    if ev.action == "save_file" {
+                        match blood_swift_kit.save_file_dialog("Save", "out.json") {
+                            .Some(p) => state.status = "Saved ${p}",
+                            .None => (),
+                        }
+                        blood_swift_kit.render(view(state.clone()))
+                        continue
+                    }
+                    if ev.action == "confirm_reset" {
+                        if blood_swift_kit.alert("Reset Counter?", "Set count back to 0?", true) {
+                            state = reduce(state, blood_swift_kit.EventEnvelope { action: "reset" })
+                        }
+                        blood_swift_kit.render(view(state.clone()))
+                        continue
+                    }
                     state = reduce(state, ev)
-                    blood_swift_kit.render(view(state))
+                    blood_swift_kit.render(view(state.clone()))
                 },
             }
         }

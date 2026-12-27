@@ -1,6 +1,6 @@
 Package {
     name: "blood_swift_kit"
-    version: "0.2.0"
+    version: "0.3.0"
     src: "src"
     caps: []
     test_caps: []
@@ -15,13 +15,19 @@ Package {
             "bsk_emit_event",
             "bsk_close",
             "bsk_is_open",
+            "bsk_open_file",
+            "bsk_save_file",
+            "bsk_alert",
+            "bsk_clipboard_set",
+            "bsk_clipboard_get",
+            "bsk_read_result",
             "bsk_version",
         ]
         macos: Link {
             lib_dirs: ["lib"]
             libs: ["BloodSwiftKit"]
             ld_flags: ["-L/usr/lib/swift"]
-            frameworks: ["AppKit", "Foundation", "SwiftUI"]
+            frameworks: ["AppKit", "Foundation", "SwiftUI", "Charts", "UniformTypeIdentifiers"]
         }
     }
 }

@@ -12,5 +12,11 @@ pub extern service Bridge {
     fn emit_event(payload: [u8]) -> () = "bsk_emit_event"
     fn close() -> () = "bsk_close"
     fn is_open() -> u8 = "bsk_is_open"
+    fn open_file(title: [u8], ext: [u8]) -> u64 = "bsk_open_file"
+    fn save_file(title: [u8], default_name: [u8]) -> u64 = "bsk_save_file"
+    fn alert(title: [u8], message: [u8], destructive: u8) -> u8 = "bsk_alert"
+    fn clipboard_set(text: [u8]) -> () = "bsk_clipboard_set"
+    fn clipboard_get() -> u64 = "bsk_clipboard_get"
+    fn read_result(mut buffer: [u8]) -> () = "bsk_read_result"
     fn version() -> u32 = "bsk_version"
 }

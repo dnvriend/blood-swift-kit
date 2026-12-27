@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// Finder launches `.app` bundles with `/` as the working directory.
 /// When launched from Finder, switch cwd to `~/Library/Application Support/<appName>`
@@ -105,10 +107,132 @@ public func bsk_is_open() -> UInt8 {
     }
 }
 
+/// Native macOS `NSOpenPanel`. Returns UTF-8 byte length of selected path (0 if cancelled);
+/// call `bsk_read_result` to copy the path bytes.
+@_cdecl("bsk_open_file")
+public func bsk_open_file(
+    _ titlePtr: UnsafePointer<UInt8>?,
+    _ titleLen: Int,
+    _ extPtr: UnsafePointer<UInt8>?,
+    _ extLen: Int
+) -> UInt64 {
+    autoreleasepool {
+        let title = decodeUTF8(titlePtr, titleLen)
+        let ext = decodeUTF8(extPtr, extLen)
+        return MainActor.assumeIsolated {
+            let panel = NSOpenPanel()
+            if !title.isEmpty { panel.title = title }
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            if !ext.isEmpty, let ut = UTType(filenameExtension: ext) {
+                panel.allowedContentTypes = [ut]
+            }
+            guard panel.runModal() == .OK, let path = panel.url?.path else {
+                BSKHost.shared.lastResultData = Data()
+                return 0
+            }
+            let data = Data(path.utf8)
+            BSKHost.shared.lastResultData = data
+            return UInt64(data.count)
+        }
+    }
+}
+
+/// Native macOS `NSSavePanel`. Returns UTF-8 byte length of chosen path (0 if cancelled);
+/// call `bsk_read_result` to copy the path bytes.
+@_cdecl("bsk_save_file")
+public func bsk_save_file(
+    _ titlePtr: UnsafePointer<UInt8>?,
+    _ titleLen: Int,
+    _ namePtr: UnsafePointer<UInt8>?,
+    _ nameLen: Int
+) -> UInt64 {
+    autoreleasepool {
+        let title = decodeUTF8(titlePtr, titleLen)
+        let name = decodeUTF8(namePtr, nameLen)
+        return MainActor.assumeIsolated {
+            let panel = NSSavePanel()
+            if !title.isEmpty { panel.title = title }
+            if !name.isEmpty { panel.nameFieldStringValue = name }
+            guard panel.runModal() == .OK, let path = panel.url?.path else {
+                BSKHost.shared.lastResultData = Data()
+                return 0
+            }
+            let data = Data(path.utf8)
+            BSKHost.shared.lastResultData = data
+            return UInt64(data.count)
+        }
+    }
+}
+
+/// Native macOS `NSAlert` confirmation dialog. Returns `1` if confirmed (OK), `0` if cancelled.
+@_cdecl("bsk_alert")
+public func bsk_alert(
+    _ titlePtr: UnsafePointer<UInt8>?,
+    _ titleLen: Int,
+    _ msgPtr: UnsafePointer<UInt8>?,
+    _ msgLen: Int,
+    _ destructive: UInt8
+) -> UInt8 {
+    autoreleasepool {
+        let title = decodeUTF8(titlePtr, titleLen)
+        let msg = decodeUTF8(msgPtr, msgLen)
+        return MainActor.assumeIsolated {
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = msg
+            alert.alertStyle = destructive != 0 ? .critical : .informational
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Cancel")
+            return alert.runModal() == .alertFirstButtonReturn ? 1 : 0
+        }
+    }
+}
+
+/// Copy UTF-8 text to the macOS general clipboard (`NSPasteboard.general`).
+@_cdecl("bsk_clipboard_set")
+public func bsk_clipboard_set(_ ptr: UnsafePointer<UInt8>?, _ len: Int) {
+    autoreleasepool {
+        let text = decodeUTF8(ptr, len)
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+    }
+}
+
+/// Read UTF-8 text from the macOS general clipboard. Returns byte length; call `bsk_read_result`.
+@_cdecl("bsk_clipboard_get")
+public func bsk_clipboard_get() -> UInt64 {
+    autoreleasepool {
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        let data = Data(text.utf8)
+        MainActor.assumeIsolated {
+            BSKHost.shared.lastResultData = data
+        }
+        return UInt64(data.count)
+    }
+}
+
+/// Copy the last dialog/clipboard result into Blood's buffer.
+@_cdecl("bsk_read_result")
+public func bsk_read_result(_ buf: UnsafeMutablePointer<UInt8>?, _ len: Int) {
+    autoreleasepool {
+        guard let buf, len > 0 else { return }
+        let data: Data = MainActor.assumeIsolated {
+            let d = BSKHost.shared.lastResultData
+            BSKHost.shared.lastResultData = Data()
+            return d
+        }
+        guard data.count == len else { abort() }
+        data.copyBytes(to: buf, count: len)
+    }
+}
+
 @_cdecl("bsk_version")
 public func bsk_version() -> UInt32 {
-    // 0.2.0 packed as (major << 16) | (minor << 8) | patch
-    return (0 << 16) | (2 << 8) | 0
+    // 0.3.0 packed as (major << 16) | (minor << 8) | patch
+    return (0 << 16) | (3 << 8) | 0
 }
 
 private func copyBytes(_ ptr: UnsafePointer<UInt8>?, _ len: Int) -> Data {

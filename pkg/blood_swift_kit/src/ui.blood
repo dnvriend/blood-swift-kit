@@ -1,5 +1,26 @@
 namespace blood_swift_kit
 
+/// Native macOS top-of-screen menu (`NSMenu` installed into `NSApp.mainMenu`).
+@derive(std.Json, Eq)
+pub struct Menu {
+    pub title: str
+    pub items: Vec<MenuItem> = []
+}
+
+/// Native macOS menu item with keyboard shortcut, modifier mask, enabled/checked state, or separator.
+@derive(std.Json, Eq)
+pub struct MenuItem {
+    pub title: str = ""
+    pub action: str = ""
+    pub value: str = ""
+    pub number: i64 = 0
+    pub shortcut: str = ""
+    pub modifiers: str = "cmd"
+    pub enabled: bool = true
+    pub checked: bool = false
+    pub separator: bool = false
+}
+
 /// Top-level native macOS window tree rendered by BloodSwiftKit's SwiftUI engine.
 /// Blood apps use this with zero `.swift` and zero `.m` files.
 @derive(std.Json, Eq)
@@ -10,6 +31,7 @@ pub struct Window {
     pub height: f64 = 720.0
     pub min_width: f64 = 640.0
     pub min_height: f64 = 420.0
+    pub menus: Vec<Menu> = []
     pub root: Node
 }
 
@@ -38,10 +60,46 @@ pub struct Node {
     pub children: Vec<Node> = []
 }
 
-/// Render a declarative `Window` tree directly to a native macOS SwiftUI window.
+/// Render a declarative `Window` tree (including native macOS `menus`) to SwiftUI.
 pub fn render(win: Window) -> () needs { Bridge } {
     Bridge.render_tree(std.bytes.of_str(std.json.encode(win)))
 }
+
+// MARK: - Native macOS Menu Bar Builders
+
+pub fn menu(title: str, items: Vec<MenuItem>) -> Menu {
+    Menu { title: title.clone(), items: items.clone() }
+}
+
+pub fn menu_item(title: str, action: str, shortcut: str) -> MenuItem {
+    MenuItem { title: title.clone(), action: action.clone(), shortcut: shortcut.clone() }
+}
+
+pub fn menu_item_value(title: str, action: str, value: str, number: i64, shortcut: str) -> MenuItem {
+    MenuItem {
+        title: title.clone(),
+        action: action.clone(),
+        value: value.clone(),
+        number: number,
+        shortcut: shortcut.clone(),
+    }
+}
+
+pub fn menu_check(title: str, action: str, number: i64, shortcut: str, checked: bool) -> MenuItem {
+    MenuItem {
+        title: title.clone(),
+        action: action.clone(),
+        number: number,
+        shortcut: shortcut.clone(),
+        checked: checked,
+    }
+}
+
+pub fn menu_separator() -> MenuItem {
+    MenuItem { separator: true }
+}
+
+// MARK: - Layout & Container Builders
 
 pub fn vstack(spacing: f64, padding: f64, children: Vec<Node>) -> Node {
     Node { kind: "vstack", spacing: spacing, padding: padding, children: children.clone() }
@@ -71,6 +129,14 @@ pub fn card(title: str, body_text: str, children: Vec<Node>) -> Node {
     Node { kind: "card", label: title.clone(), text: body_text.clone(), padding: 4.0, children: children.clone() }
 }
 
+pub fn form(children: Vec<Node>) -> Node {
+    Node { kind: "form", style: "expand", children: children.clone() }
+}
+
+pub fn disclosure_group(title: str, expanded: bool, children: Vec<Node>) -> Node {
+    Node { kind: "disclosure_group", label: title.clone(), flag: expanded, children: children.clone() }
+}
+
 pub fn canvas(w: f64, h: f64, selected: str, action: str, children: Vec<Node>) -> Node {
     Node { kind: "canvas", w: w, h: h, selected: selected.clone(), action: action.clone(), style: "expand", children: children.clone() }
 }
@@ -82,6 +148,8 @@ pub fn spacer() -> Node {
 pub fn divider() -> Node {
     Node { kind: "divider" }
 }
+
+// MARK: - Typography, Symbols & Media
 
 pub fn heading(label: str) -> Node {
     Node { kind: "heading", label: label.clone() }
@@ -99,6 +167,20 @@ pub fn badge(label: str) -> Node {
     Node { kind: "badge", label: label.clone() }
 }
 
+pub fn symbol(sf_name: str) -> Node {
+    Node { kind: "symbol", text: sf_name.clone() }
+}
+
+pub fn image(file_path: str) -> Node {
+    Node { kind: "image", text: file_path.clone() }
+}
+
+pub fn empty_state(title: str, sf_symbol: str, description: str) -> Node {
+    Node { kind: "empty_state", label: title.clone(), value: sf_symbol.clone(), text: description.clone(), style: "expand" }
+}
+
+// MARK: - Native macOS Buttons & Inputs
+
 pub fn button(label: str, action: str, value: str) -> Node {
     Node { kind: "button", label: label.clone(), action: action.clone(), value: value.clone() }
 }
@@ -107,8 +189,16 @@ pub fn primary_button(label: str, action: str, value: str) -> Node {
     Node { kind: "primary_button", label: label.clone(), action: action.clone(), value: value.clone() }
 }
 
+pub fn destructive_button(label: str, action: str, value: str) -> Node {
+    Node { kind: "destructive_button", label: label.clone(), action: action.clone(), value: value.clone() }
+}
+
 pub fn text_field(label: str, current: str, action: str) -> Node {
     Node { kind: "text_field", label: label.clone(), text: current.clone(), action: action.clone() }
+}
+
+pub fn secure_field(label: str, current: str, action: str) -> Node {
+    Node { kind: "secure_field", label: label.clone(), text: current.clone(), action: action.clone() }
 }
 
 pub fn search_field(placeholder: str, current: str, action: str) -> Node {
@@ -119,8 +209,54 @@ pub fn text_editor(current: str, action: str) -> Node {
     Node { kind: "text_editor", text: current.clone(), action: action.clone(), style: "expand" }
 }
 
+pub fn toggle(label: str, is_on: bool, action: str) -> Node {
+    Node { kind: "toggle", label: label.clone(), flag: is_on, action: action.clone() }
+}
+
+pub fn checkbox(label: str, is_on: bool, action: str) -> Node {
+    Node { kind: "checkbox", label: label.clone(), flag: is_on, action: action.clone() }
+}
+
+pub fn picker(label: str, items: Vec<str>, selected_index: i64, action: str) -> Node {
+    Node { kind: "picker", label: label.clone(), items: items.clone(), number: selected_index, action: action.clone() }
+}
+
+pub fn radio_group(label: str, items: Vec<str>, selected_index: i64, action: str) -> Node {
+    Node { kind: "radio_group", label: label.clone(), items: items.clone(), number: selected_index, action: action.clone() }
+}
+
 pub fn segmented(label: str, items: Vec<str>, selected_index: i64, action: str) -> Node {
     Node { kind: "segmented", label: label.clone(), items: items.clone(), number: selected_index, action: action.clone() }
+}
+
+pub fn slider(value_pct: i64, action: str) -> Node {
+    Node { kind: "slider", number: value_pct, action: action.clone() }
+}
+
+pub fn stepper(label: str, value: i64, action: str) -> Node {
+    Node { kind: "stepper", label: label.clone(), number: value, action: action.clone() }
+}
+
+pub fn date_picker(label: str, iso_yyyy_mm_dd: str, action: str) -> Node {
+    Node { kind: "date_picker", label: label.clone(), text: iso_yyyy_mm_dd.clone(), action: action.clone() }
+}
+
+pub fn color_picker(label: str, hex_rrggbb: str, action: str) -> Node {
+    Node { kind: "color_picker", label: label.clone(), text: hex_rrggbb.clone(), action: action.clone() }
+}
+
+// MARK: - Progress, Lists, Tables & Swift Charts
+
+pub fn progress(value_pct: i64) -> Node {
+    Node { kind: "progress", number: value_pct }
+}
+
+pub fn spinner(active: bool) -> Node {
+    Node { kind: "spinner", flag: active }
+}
+
+pub fn gauge(label: str, value_pct: i64, value_text: str) -> Node {
+    Node { kind: "gauge", label: label.clone(), number: value_pct, text: value_text.clone() }
 }
 
 pub fn list(items: Vec<str>, selected: str, action: str) -> Node {
@@ -130,6 +266,13 @@ pub fn list(items: Vec<str>, selected: str, action: str) -> Node {
 pub fn table(columns: Vec<str>, rows: Vec<Vec<str>>, selected: str, action: str) -> Node {
     Node { kind: "table", columns: columns.clone(), rows: rows.clone(), selected: selected.clone(), action: action.clone(), style: "expand" }
 }
+
+/// Native Swift Charts (`style`: `"bar"`, `"line"`, or `"area"`; `points`: `[["Label", "42.0"], ...]`).
+pub fn chart(title: str, style: str, points: Vec<Vec<str>>) -> Node {
+    Node { kind: "chart", label: title.clone(), style: style.clone(), rows: points.clone() }
+}
+
+// MARK: - Geometry Modifiers
 
 pub fn with_frame(node: Node, w: f64, h: f64) -> Node {
     let out = node.clone()

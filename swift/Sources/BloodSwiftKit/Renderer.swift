@@ -1,4 +1,5 @@
 import AppKit
+import Charts
 import Foundation
 import SwiftUI
 
@@ -33,6 +34,9 @@ public final class BSKTreeHandler: BSKAppHandler {
         if let decoded = try? BSKWire.decode(BSKWindow.self, from: data) {
             store.state = decoded
             window.title = decoded.title
+            if !decoded.menus.isEmpty {
+                BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
+            }
         }
     }
 }
@@ -46,7 +50,7 @@ private struct BSKTreeRootView: View {
     }
 }
 
-private struct BSKNodeView: View {
+struct BSKNodeView: View {
     let node: BSKNode
     let store: BSKStore<BSKWindow>
 
@@ -167,6 +171,50 @@ private struct BSKNodeView: View {
                 store.send(emitAction, value: node.value, number: node.number)
             }
             .buttonStyle(.borderedProminent)
+        case "destructive_button":
+            Button(node.label, role: .destructive) {
+                store.send(emitAction, value: node.value, number: node.number)
+            }
+            .buttonStyle(.bordered)
+        case "secure_field":
+            BSKSecureFieldView(label: node.label, text: node.text, action: emitAction, store: store)
+        case "date_picker":
+            BSKDatePickerView(label: node.label, text: node.text, action: emitAction, store: store)
+        case "color_picker":
+            BSKColorPickerView(label: node.label, hex: node.text, action: emitAction, store: store)
+        case "disclosure_group":
+            BSKDisclosureView(node: node, store: store)
+        case "form":
+            Form {
+                ForEach(node.children.indices, id: \.self) { i in
+                    BSKNodeView(node: node.children[i], store: store)
+                }
+            }
+            .formStyle(.grouped)
+        case "gauge":
+            Gauge(value: Double(min(100, max(0, node.number))), in: 0...100) {
+                Text(node.label)
+            } currentValueLabel: {
+                Text(node.text.isEmpty ? "\(node.number)%" : node.text)
+            }
+            .gaugeStyle(.accessoryCircular)
+        case "image":
+            if let nsImg = NSImage(contentsOfFile: node.text) {
+                Image(nsImage: nsImg)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        case "empty_state":
+            ContentUnavailableView(
+                node.label,
+                systemImage: node.value.isEmpty ? "tray" : node.value,
+                description: Text(node.text)
+            )
+        case "chart":
+            BSKChartView(node: node)
         case "text_field":
             BSKTextFieldView(label: node.label, text: node.text, action: emitAction, store: store)
         case "search_field":

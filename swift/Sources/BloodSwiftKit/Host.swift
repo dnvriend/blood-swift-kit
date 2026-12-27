@@ -128,6 +128,9 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public var closed = false
     public var pollIntervalMs: UInt64 = 300
     private var nextPollDeadline: Date?
+    private var installedMenus: [BSKMenu] = []
+    private var menuBindings: [Int: BSKMenuItem] = [:]
+    public var lastResultData: Data = Data()
 
     private override init() {
         super.init()
@@ -250,6 +253,83 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updating = false
         closed = false
         nextPollDeadline = nil
+        installedMenus = []
+        menuBindings = [:]
+        lastResultData = Data()
+    }
+
+    /// Install or update native macOS top-of-screen `NSMenu` bar items driven from Blood.
+    public func syncMenus(appName: String, menus: [BSKMenu]) {
+        if menus == installedMenus && NSApp.mainMenu != nil { return }
+        installedMenus = menus
+        menuBindings.removeAll()
+
+        let bar = NSMenu()
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: appName)
+        appMenu.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        bar.addItem(appMenuItem)
+
+        let hasCustomEdit = menus.contains { $0.title.caseInsensitiveCompare("Edit") == .orderedSame }
+        if !hasCustomEdit {
+            let editMenuItem = NSMenuItem()
+            let editMenu = NSMenu(title: "Edit")
+            editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+            editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+            editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+            editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+            editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+            editMenuItem.submenu = editMenu
+            bar.addItem(editMenuItem)
+        }
+
+        var tag = 1
+        for menuDef in menus {
+            let topItem = NSMenuItem()
+            let nsMenu = NSMenu(title: menuDef.title)
+            nsMenu.autoenablesItems = false
+            for itemDef in menuDef.items {
+                if itemDef.separator {
+                    nsMenu.addItem(.separator())
+                    continue
+                }
+                let nsItem = NSMenuItem(
+                    title: itemDef.title,
+                    action: #selector(handleNativeMenuItem(_:)),
+                    keyEquivalent: itemDef.shortcut
+                )
+                nsItem.target = self
+                nsItem.tag = tag
+                nsItem.isEnabled = itemDef.enabled
+                nsItem.state = itemDef.checked ? .on : .off
+                nsItem.keyEquivalentModifierMask = parseModifierMask(itemDef.modifiers, shortcut: itemDef.shortcut)
+                menuBindings[tag] = itemDef
+                tag += 1
+                nsMenu.addItem(nsItem)
+            }
+            topItem.submenu = nsMenu
+            bar.addItem(topItem)
+        }
+
+        NSApp.mainMenu = bar
+    }
+
+    @objc private func handleNativeMenuItem(_ sender: NSMenuItem) {
+        guard let item = menuBindings[sender.tag] else { return }
+        emit(item.action, value: item.value, number: item.number)
+    }
+
+    private func parseModifierMask(_ spec: String, shortcut: String) -> NSEvent.ModifierFlags {
+        guard !shortcut.isEmpty else { return [] }
+        let lower = spec.lowercased()
+        if lower.isEmpty { return [.command] }
+        var mask: NSEvent.ModifierFlags = []
+        if lower.contains("cmd") || lower.contains("command") { mask.insert(.command) }
+        if lower.contains("shift") { mask.insert(.shift) }
+        if lower.contains("opt") || lower.contains("alt") || lower.contains("option") { mask.insert(.option) }
+        if lower.contains("ctrl") || lower.contains("control") { mask.insert(.control) }
+        return mask.isEmpty ? [.command] : mask
     }
 
     // MARK: - NSWindowDelegate & NSApplicationDelegate

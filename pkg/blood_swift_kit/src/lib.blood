@@ -50,6 +50,51 @@ pub fn next_event() -> Option<EventEnvelope> needs { Bridge } {
     }
 }
 
+fn read_result_str(n: u64) -> Option<str> needs { Bridge } {
+    if n == 0 {
+        return .None
+    }
+    let buf = std.bytes.Bytes.with_capacity(n)
+    while buf.len() < n {
+        buf.push_byte(0u8)
+    }
+    Bridge.read_result(mut buf.slice_mut(0, n))
+    try {
+        .Some(buf.to_str()?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Open a native macOS `NSOpenPanel` file chooser. Returns `.None` if cancelled.
+pub fn open_file_dialog(title: str, allowed_ext: str) -> Option<str> needs { Bridge } {
+    read_result_str(Bridge.open_file(std.bytes.of_str(title), std.bytes.of_str(allowed_ext)))
+}
+
+/// Open a native macOS `NSSavePanel` file chooser. Returns `.None` if cancelled.
+pub fn save_file_dialog(title: str, default_name: str) -> Option<str> needs { Bridge } {
+    read_result_str(Bridge.save_file(std.bytes.of_str(title), std.bytes.of_str(default_name)))
+}
+
+/// Show a native macOS `NSAlert` OK/Cancel dialog. Returns `true` if OK was clicked.
+pub fn alert(title: str, message: str, destructive: bool) -> bool needs { Bridge } {
+    let flag: u8 = if destructive { 1u8 } else { 0u8 }
+    Bridge.alert(std.bytes.of_str(title), std.bytes.of_str(message), flag) != 0u8
+}
+
+/// Write UTF-8 text to the macOS general clipboard (`NSPasteboard.general`).
+pub fn clipboard_set(text: str) -> () needs { Bridge } {
+    Bridge.clipboard_set(std.bytes.of_str(text))
+}
+
+/// Read UTF-8 text from the macOS general clipboard (`NSPasteboard.general`).
+pub fn clipboard_get() -> str needs { Bridge } {
+    match read_result_str(Bridge.clipboard_get()) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
 /// Close the hosted macOS window cleanly.
 pub fn close() -> () needs { Bridge } {
     Bridge.close()
@@ -67,5 +112,5 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.2.0"
+    "0.3.0"
 }

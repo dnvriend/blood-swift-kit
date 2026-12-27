@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.2.0 over cdecl" {
+test "runtime version matches 0.3.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000200u32
+        assert runtime_version() == 0x000300u32
     }
 }
 
@@ -26,6 +26,15 @@ test "emit and read event directly through Swift cdecl without opening a window"
             },
             .None => assert false,
         }
+    }
+}
+
+test "native macOS clipboard round-trip over cdecl" {
+    provide { Bridge } {
+        let prev = clipboard_get()
+        clipboard_set("blood-swift-kit-v0.3")
+        assert clipboard_get() == "blood-swift-kit-v0.3"
+        clipboard_set(prev)
     }
 }
 
@@ -60,32 +69,60 @@ test "codegen emits matching Swift and Blood structs" {
     assert blood_code.contains("pub tags: Vec<str>")
 }
 
-test "declarative ui window encodes to valid SwiftUI tree json" {
+test "declarative ui window with native macOS menus and v0.3 widgets encodes cleanly" {
     let win = Window {
         app_name: "Demo",
         title: "Zero Swift",
+        menus: [
+            menu("File", [
+                menu_item("Save", "save", "s"),
+                menu_item_value("Open", "open", "sample", 0, "o"),
+                menu_separator(),
+                menu_check("Design Mode", "mode", 0, "1", true),
+            ]),
+        ],
         root: vstack(12.0, 16.0, [
-            toolbar([heading("Header"), spacer(), badge("v0.2")]),
+            toolbar([heading("Header"), spacer(), symbol("sparkles"), badge("v0.3")]),
             divider(),
             hsplit([
                 with_frame(list(["One", "Two"], "One", "pick"), 200.0, 0.0),
                 vsplit([
                     canvas(600.0, 400.0, "btn1", "select", [
                         placed(primary_button("Save", "save", ""), "btn1", 20.0, 20.0, 100.0, 32.0),
+                        placed(destructive_button("Delete", "del", ""), "btn2", 140.0, 20.0, 100.0, 32.0),
                     ]),
                     table(["ID", "Name"], [["1", "Alpha"]], "1", "row"),
                 ]),
             ]),
             scroll([
-                card("Details", "Body", [
+                form([
+                    disclosure_group("Inputs", true, [
+                        text_field("Name", "abc", "edit"),
+                        secure_field("Token", "", "secret"),
+                        search_field("Filter", "", "filter"),
+                        toggle("Live", true, "live"),
+                        checkbox("Enabled", true, "en"),
+                        picker("Theme", ["Dark", "Light"], 0, "theme"),
+                        radio_group("Mode", ["A", "B"], 0, "radio"),
+                        segmented("Tab", ["One", "Two"], 0, "seg"),
+                        slider(50, "slide"),
+                        stepper("Count", 3, "step"),
+                        date_picker("Date", "2026-12-27", "date"),
+                        color_picker("Accent", "#E42D48", "color"),
+                    ]),
+                ]),
+                card("Metrics", "Body", [
                     hstack(8.0, 0.0, [
                         caption("Label"),
                         text("Value", "mono"),
-                        text_field("Edit", "abc", "edit"),
-                        search_field("Filter", "", "filter"),
-                        segmented("Mode", ["A", "B"], 0, "mode"),
+                        progress(75),
+                        spinner(true),
+                        gauge("CPU", 62, "62%"),
+                        image("docs/media/hero.png"),
                         button("Go", "go", ""),
                     ]),
+                    chart("Throughput", "bar", [["Mon", "12"], ["Tue", "28"]]),
+                    empty_state("Nothing Selected", "tray", "Pick an item"),
                     with_style(text_editor("code", ""), "expand"),
                 ]),
             ]),
@@ -93,6 +130,8 @@ test "declarative ui window encodes to valid SwiftUI tree json" {
     }
     let json = std.json.encode(win)
     assert json.contains("Zero Swift")
-    assert json.contains("primary_button")
-    assert json.contains("canvas")
+    assert json.contains("Design Mode")
+    assert json.contains("destructive_button")
+    assert json.contains("secure_field")
+    assert json.contains("chart")
 }

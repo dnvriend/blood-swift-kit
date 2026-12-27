@@ -4,25 +4,31 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.2.0")
+    @Test("Version returns packed 0.3.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000200)
+        #expect(bsk_version() == 0x000300)
     }
 
-    @Test("BSKWindow decodes declarative SwiftUI tree from Blood JSON")
-    func viewTreeDecode() throws {
-        let tree = BSKWindow(
+    @Test("BSKWindow decodes native macOS menus and declarative SwiftUI tree from Blood JSON")
+    func windowTreeWithMenusRoundTrip() throws {
+        let win = BSKWindow(
             app_name: "Demo",
-            title: "Counter",
-            root: BSKNode(kind: "vstack", spacing: 12, padding: 16, children: [
+            title: "Zero Swift",
+            menus: [
+                BSKMenu(title: "File", items: [
+                    BSKMenuItem(title: "Save", action: "save", shortcut: "s"),
+                    BSKMenuItem(separator: true),
+                    BSKMenuItem(title: "Design Mode", action: "mode", number: 0, shortcut: "1", checked: true),
+                ]),
+            ],
+            root: BSKNode(kind: "vstack", children: [
                 BSKNode(kind: "heading", label: "Hello Blood"),
-                BSKNode(kind: "button", label: "+1", action: "inc"),
+                BSKNode(kind: "chart", label: "Throughput", rows: [["Mon", "12"], ["Tue", "28"]], style: "bar"),
             ])
         )
-        let data = BSKWire.encode(tree)
+        let data = BSKWire.encode(win)
         let decoded = try BSKWire.decode(BSKWindow.self, from: data)
-        #expect(decoded == tree)
-        #expect(decoded.root.children.count == 2)
+        #expect(decoded == win)
     }
 
     @Test("Event queue round-trips encoded events in FIFO order")
