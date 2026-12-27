@@ -2,6 +2,7 @@ import AppKit
 import Charts
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BSKSecureFieldView: View {
     let label: String
@@ -147,6 +148,146 @@ struct BSKChartView: View {
                 }
             }
             .frame(minHeight: 160)
+        }
+    }
+}
+
+
+struct BSKTimePickerView: View {
+    let label: String
+    let text: String
+    let action: String
+    let store: BSKStore<BSKWindow>
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        DatePicker(
+            label,
+            selection: Binding(
+                get: { Self.formatter.date(from: text) ?? Date() },
+                set: { newDate in
+                    store.send(action, value: Self.formatter.string(from: newDate), number: 0)
+                }
+            ),
+            displayedComponents: [.hourAndMinute]
+        )
+    }
+}
+
+struct BSKPopoverView: View {
+    let node: BSKNode
+    let store: BSKStore<BSKWindow>
+    @State private var shown = false
+
+    var body: some View {
+        Button(node.label) {
+            shown.toggle()
+        }
+        .buttonStyle(.bordered)
+        .popover(isPresented: $shown) {
+            VStack(alignment: .leading, spacing: CGFloat(node.spacing)) {
+                ForEach(node.children.indices, id: \.self) { i in
+                    BSKNodeView(node: node.children[i], store: store)
+                }
+            }
+            .padding(14)
+            .frame(minWidth: 220)
+        }
+    }
+}
+
+struct BSKDropZoneView: View {
+    let node: BSKNode
+    let action: String
+    let store: BSKStore<BSKWindow>
+    @State private var targeted = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if node.children.isEmpty {
+                Image(systemName: "arrow.down.doc")
+                    .font(.title2)
+                    .foregroundStyle(targeted ? Color.accentColor : .secondary)
+                Text(node.label.isEmpty ? "Drop files here" : node.label)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(node.children.indices, id: \.self) { i in
+                    BSKNodeView(node: node.children[i], store: store)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 80)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(
+                    targeted ? Color.accentColor : Color.secondary.opacity(0.4),
+                    style: StrokeStyle(lineWidth: targeted ? 2 : 1.5, dash: [6])
+                )
+        )
+        .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let path = url?.path else { return }
+                    Task { @MainActor in
+                        store.send(action, value: path, number: 0)
+                    }
+                }
+            }
+            return !providers.isEmpty
+        }
+    }
+}
+
+struct BSKOutlineRowView: View {
+    let node: BSKNode
+    let action: String
+    let selected: String
+    let store: BSKStore<BSKWindow>
+    @State private var expanded = true
+
+    var body: some View {
+        let key = node.id.isEmpty ? node.label : node.id
+        let isSel = !selected.isEmpty && key == selected
+        if node.children.isEmpty {
+            Button {
+                store.send(action, value: key, number: node.number)
+            } label: {
+                HStack(spacing: 6) {
+                    if !node.value.isEmpty {
+                        Image(systemName: node.value).foregroundStyle(.secondary)
+                    }
+                    Text(node.label).lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(isSel ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+        } else {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(node.children.indices, id: \.self) { i in
+                        BSKOutlineRowView(node: node.children[i], action: action, selected: selected, store: store)
+                    }
+                }
+                .padding(.leading, 8)
+            } label: {
+                HStack(spacing: 6) {
+                    if !node.value.isEmpty {
+                        Image(systemName: node.value).foregroundStyle(.secondary)
+                    }
+                    Text(node.label).font(.callout.weight(.medium))
+                }
+            }
         }
     }
 }

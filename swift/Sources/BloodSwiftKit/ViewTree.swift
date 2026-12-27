@@ -46,6 +46,21 @@ public struct BSKMenuItem: Codable, Sendable, Equatable {
     }
 }
 
+/// Native macOS top-right menu bar icon (`NSStatusBar.system.statusItem`).
+public struct BSKStatusItem: Codable, Sendable, Equatable {
+    public var symbol: String
+    public var title: String
+    public var tooltip: String
+    public var items: [BSKMenuItem]
+
+    public init(symbol: String = "", title: String = "", tooltip: String = "", items: [BSKMenuItem] = []) {
+        self.symbol = symbol
+        self.title = title
+        self.tooltip = tooltip
+        self.items = items
+    }
+}
+
 /// Top-level window description sent from Blood to render a native SwiftUI window
 /// without writing any Swift code in the consuming Blood app.
 public struct BSKWindow: Codable, Sendable, Equatable {
@@ -56,6 +71,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     public var min_width: Double
     public var min_height: Double
     public var menus: [BSKMenu]
+    public var status_item: BSKStatusItem?
+    public var sheet: BSKNode?
     public var root: BSKNode
 
     public init(
@@ -66,6 +83,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         min_width: Double = 640,
         min_height: Double = 420,
         menus: [BSKMenu] = [],
+        status_item: BSKStatusItem? = nil,
+        sheet: BSKNode? = nil,
         root: BSKNode = BSKNode(kind: "vstack")
     ) {
         self.app_name = app_name
@@ -75,11 +94,13 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.min_width = min_width
         self.min_height = min_height
         self.menus = menus
+        self.status_item = status_item
+        self.sheet = sheet
         self.root = root
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app_name, title, width, height, min_width, min_height, menus, root
+        case app_name, title, width, height, min_width, min_height, menus, status_item, sheet, root
     }
 
     public init(from decoder: Decoder) throws {
@@ -91,6 +112,8 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.min_width = try c.decodeIfPresent(Double.self, forKey: .min_width) ?? 640
         self.min_height = try c.decodeIfPresent(Double.self, forKey: .min_height) ?? 420
         self.menus = try c.decodeIfPresent([BSKMenu].self, forKey: .menus) ?? []
+        self.status_item = try c.decodeIfPresent(BSKStatusItem.self, forKey: .status_item)
+        self.sheet = try c.decodeIfPresent(BSKNode.self, forKey: .sheet)
         self.root = try c.decodeIfPresent(BSKNode.self, forKey: .root) ?? BSKNode(kind: "vstack")
     }
 }
@@ -109,6 +132,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
     public var items: [String]
     public var columns: [String]
     public var rows: [[String]]
+    public var menu_items: [BSKMenuItem]
     public var x: Double
     public var y: Double
     public var w: Double
@@ -131,6 +155,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         items: [String] = [],
         columns: [String] = [],
         rows: [[String]] = [],
+        menu_items: [BSKMenuItem] = [],
         x: Double = 0,
         y: Double = 0,
         w: Double = 0,
@@ -152,6 +177,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.items = items
         self.columns = columns
         self.rows = rows
+        self.menu_items = menu_items
         self.x = x
         self.y = y
         self.w = w
@@ -160,5 +186,35 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.padding = padding
         self.style = style
         self.children = children
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, id, label, text, value, action, number, flag, selected
+        case items, columns, rows, menu_items, x, y, w, h, spacing, padding, style, children
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try c.decode(String.self, forKey: .kind)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        self.label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        self.text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        self.value = try c.decodeIfPresent(String.self, forKey: .value) ?? ""
+        self.action = try c.decodeIfPresent(String.self, forKey: .action) ?? ""
+        self.number = try c.decodeIfPresent(Int64.self, forKey: .number) ?? 0
+        self.flag = try c.decodeIfPresent(Bool.self, forKey: .flag) ?? false
+        self.selected = try c.decodeIfPresent(String.self, forKey: .selected) ?? ""
+        self.items = try c.decodeIfPresent([String].self, forKey: .items) ?? []
+        self.columns = try c.decodeIfPresent([String].self, forKey: .columns) ?? []
+        self.rows = try c.decodeIfPresent([[String]].self, forKey: .rows) ?? []
+        self.menu_items = try c.decodeIfPresent([BSKMenuItem].self, forKey: .menu_items) ?? []
+        self.x = try c.decodeIfPresent(Double.self, forKey: .x) ?? 0
+        self.y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
+        self.w = try c.decodeIfPresent(Double.self, forKey: .w) ?? 0
+        self.h = try c.decodeIfPresent(Double.self, forKey: .h) ?? 0
+        self.spacing = try c.decodeIfPresent(Double.self, forKey: .spacing) ?? 8
+        self.padding = try c.decodeIfPresent(Double.self, forKey: .padding) ?? 0
+        self.style = try c.decodeIfPresent(String.self, forKey: .style) ?? ""
+        self.children = try c.decodeIfPresent([BSKNode].self, forKey: .children) ?? []
     }
 }

@@ -46,8 +46,15 @@ pub fn view(state: DemoState) -> blood_swift_kit.Window {
                 blood_swift_kit.menu_item("Copy Count", "copy", "c"),
             ]),
         ],
+        status_item: .Some(blood_swift_kit.status_item("drop.fill", "${state.count}", "BloodSwiftKit Demo", [
+            blood_swift_kit.menu_item("Show Window", "show", ""),
+            blood_swift_kit.menu_item("Hide Window", "hide", ""),
+            blood_swift_kit.menu_separator(),
+            blood_swift_kit.menu_item("Increment", "inc", ""),
+            blood_swift_kit.menu_item("Quit", "quit", ""),
+        ])),
         root: blood_swift_kit.vstack(18.0, 28.0, [
-            blood_swift_kit.heading(state.title.clone()),
+            blood_swift_kit.heading(state.title),
             blood_swift_kit.text("${state.count}", "metric"),
             blood_swift_kit.hstack(12.0, 0.0, [
                 blood_swift_kit.button("−1", "dec", ""),
@@ -55,7 +62,7 @@ pub fn view(state: DemoState) -> blood_swift_kit.Window {
                 blood_swift_kit.primary_button("+1", "inc", ""),
             ]),
             blood_swift_kit.divider(),
-            blood_swift_kit.caption(state.status.clone()),
+            blood_swift_kit.caption(state.status),
         ]),
     }
 }
@@ -65,7 +72,7 @@ pub fn main() -> u8 {
         blood_swift_kit.prepare("BloodSwiftKit Demo", "")
         blood_swift_kit.set_poll_ms(0)
         let state = DemoState {}
-        blood_swift_kit.render(view(state.clone()))
+        blood_swift_kit.render(view(state))
         loop {
             match blood_swift_kit.next_event() {
                 .None => return 0,
@@ -74,37 +81,37 @@ pub fn main() -> u8 {
                         blood_swift_kit.close()
                         return 0
                     }
+                    if ev.action == "show" {
+                        blood_swift_kit.set_dock_visible(true)
+                        blood_swift_kit.show_window()
+                        continue
+                    }
+                    if ev.action == "hide" {
+                        blood_swift_kit.hide_window()
+                        continue
+                    }
                     if ev.action == "copy" {
                         blood_swift_kit.clipboard_set("${state.count}")
+                        blood_swift_kit.dock_badge("${state.count}")
+                        blood_swift_kit.beep()
+                        blood_swift_kit.notify("BloodSwiftKit", "Copied", "Count ${state.count}")
                         state.status = "Copied ${state.count} to macOS clipboard"
-                        blood_swift_kit.render(view(state.clone()))
+                        blood_swift_kit.render(view(state))
                         continue
                     }
-                    if ev.action == "open_file" {
-                        match blood_swift_kit.open_file_dialog("Open", "json") {
-                            .Some(p) => state.status = "Opened ${p}",
-                            .None => (),
-                        }
-                        blood_swift_kit.render(view(state.clone()))
-                        continue
-                    }
-                    if ev.action == "save_file" {
-                        match blood_swift_kit.save_file_dialog("Save", "out.json") {
-                            .Some(p) => state.status = "Saved ${p}",
-                            .None => (),
-                        }
-                        blood_swift_kit.render(view(state.clone()))
-                        continue
-                    }
-                    if ev.action == "confirm_reset" {
-                        if blood_swift_kit.alert("Reset Counter?", "Set count back to 0?", true) {
-                            state = reduce(state, blood_swift_kit.EventEnvelope { action: "reset" })
-                        }
-                        blood_swift_kit.render(view(state.clone()))
+                    if ev.action == "sys_extras" {
+                        let _ = blood_swift_kit.open_file_dialog("Open", "json")
+                        let _ = blood_swift_kit.save_file_dialog("Save", "out.json")
+                        let _ = blood_swift_kit.open_folder_dialog("Folder")
+                        let _ = blood_swift_kit.prompt_dialog("Rename", "New name:", "Name", "")
+                        let _ = blood_swift_kit.alert("Reset?", "Confirm", true)
+                        let _ = blood_swift_kit.open_url("https://blood-lang.org")
+                        blood_swift_kit.reveal_in_finder(".")
+                        blood_swift_kit.request_attention(false)
                         continue
                     }
                     state = reduce(state, ev)
-                    blood_swift_kit.render(view(state.clone()))
+                    blood_swift_kit.render(view(state))
                 },
             }
         }

@@ -76,10 +76,25 @@ pub fn save_file_dialog(title: str, default_name: str) -> Option<str> needs { Br
     read_result_str(Bridge.save_file(std.bytes.of_str(title), std.bytes.of_str(default_name)))
 }
 
+/// Open a native macOS `NSOpenPanel` folder chooser. Returns `.None` if cancelled.
+pub fn open_folder_dialog(title: str) -> Option<str> needs { Bridge } {
+    read_result_str(Bridge.open_folder(std.bytes.of_str(title)))
+}
+
 /// Show a native macOS `NSAlert` OK/Cancel dialog. Returns `true` if OK was clicked.
 pub fn alert(title: str, message: str, destructive: bool) -> bool needs { Bridge } {
     let flag: u8 = if destructive { 1u8 } else { 0u8 }
     Bridge.alert(std.bytes.of_str(title), std.bytes.of_str(message), flag) != 0u8
+}
+
+/// Show a native macOS text input prompt dialog (`NSAlert` + `NSTextField`). Returns `.None` if cancelled.
+pub fn prompt_dialog(title: str, message: str, placeholder: str, default_val: str) -> Option<str> needs { Bridge } {
+    read_result_str(Bridge.prompt(
+        std.bytes.of_str(title),
+        std.bytes.of_str(message),
+        std.bytes.of_str(placeholder),
+        std.bytes.of_str(default_val),
+    ))
 }
 
 /// Write UTF-8 text to the macOS general clipboard (`NSPasteboard.general`).
@@ -93,6 +108,56 @@ pub fn clipboard_get() -> str needs { Bridge } {
         .Some(s) => s,
         .None => "",
     }
+}
+
+/// Clear the macOS general clipboard (`NSPasteboard.general`).
+pub fn clipboard_clear() -> () needs { Bridge } {
+    Bridge.clipboard_clear()
+}
+
+/// Show or hide the Dock icon (`.regular` vs `.accessory` menu-bar-only daemon mode).
+pub fn set_dock_visible(visible: bool) -> () needs { Bridge } {
+    Bridge.set_dock_visible(if visible { 1u8 } else { 0u8 })
+}
+
+/// Bring the hosted macOS window to the front.
+pub fn show_window() -> () needs { Bridge } {
+    Bridge.show_window()
+}
+
+/// Hide the hosted macOS window without quitting the app (ideal with `StatusItem`).
+pub fn hide_window() -> () needs { Bridge } {
+    Bridge.hide_window()
+}
+
+/// Set or clear the red badge label on the macOS Dock icon (`""` clears it).
+pub fn dock_badge(label: str) -> () needs { Bridge } {
+    Bridge.dock_badge(std.bytes.of_str(label))
+}
+
+/// Bounce the macOS Dock icon to request user attention.
+pub fn request_attention(critical: bool) -> () needs { Bridge } {
+    Bridge.request_attention(if critical { 1u8 } else { 0u8 })
+}
+
+/// Play the native macOS system alert beep.
+pub fn beep() -> () needs { Bridge } {
+    Bridge.beep()
+}
+
+/// Post a native macOS Notification Center banner (when running inside an `.app` bundle).
+pub fn notify(title: str, subtitle: str, body: str) -> () needs { Bridge } {
+    Bridge.notify(std.bytes.of_str(title), std.bytes.of_str(subtitle), std.bytes.of_str(body))
+}
+
+/// Open a URL in the user's default macOS browser.
+pub fn open_url(url: str) -> bool needs { Bridge } {
+    Bridge.open_url(std.bytes.of_str(url)) != 0u8
+}
+
+/// Reveal and highlight a file or folder in macOS Finder.
+pub fn reveal_in_finder(path: str) -> () needs { Bridge } {
+    Bridge.reveal_in_finder(std.bytes.of_str(path))
 }
 
 /// Close the hosted macOS window cleanly.
@@ -112,5 +177,5 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.3.0"
+    "0.4.0"
 }

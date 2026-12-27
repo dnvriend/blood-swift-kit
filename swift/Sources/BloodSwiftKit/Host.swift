@@ -130,6 +130,9 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var nextPollDeadline: Date?
     private var installedMenus: [BSKMenu] = []
     private var menuBindings: [Int: BSKMenuItem] = [:]
+    private var statusItem: NSStatusItem?
+    private var installedStatusItem: BSKStatusItem?
+    private var statusBindings: [Int: BSKMenuItem] = [:]
     public var lastResultData: Data = Data()
 
     private override init() {
@@ -255,7 +258,85 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         nextPollDeadline = nil
         installedMenus = []
         menuBindings = [:]
+        if let si = statusItem {
+            NSStatusBar.system.removeStatusItem(si)
+            statusItem = nil
+        }
+        installedStatusItem = nil
+        statusBindings = [:]
         lastResultData = Data()
+    }
+
+    /// Install, update, or remove the top-right macOS menu bar icon (`NSStatusItem`).
+    public func syncStatusItem(_ item: BSKStatusItem?) {
+        if item == installedStatusItem { return }
+        installedStatusItem = item
+        statusBindings.removeAll()
+
+        guard let item, (!item.symbol.isEmpty || !item.title.isEmpty) else {
+            if let existing = statusItem {
+                NSStatusBar.system.removeStatusItem(existing)
+                statusItem = nil
+            }
+            return
+        }
+
+        let si = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.statusItem = si
+
+        if let btn = si.button {
+            if !item.symbol.isEmpty {
+                btn.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.tooltip.isEmpty ? item.title : item.tooltip)
+                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+            } else {
+                btn.image = nil
+            }
+            btn.title = item.title
+            btn.toolTip = item.tooltip.isEmpty ? nil : item.tooltip
+        }
+
+        let nsMenu = NSMenu()
+        nsMenu.autoenablesItems = false
+        var tag = 1
+        for itemDef in item.items {
+            if itemDef.separator {
+                nsMenu.addItem(.separator())
+                continue
+            }
+            let nsItem = NSMenuItem(
+                title: itemDef.title,
+                action: #selector(handleStatusMenuItem(_:)),
+                keyEquivalent: itemDef.shortcut
+            )
+            nsItem.target = self
+            nsItem.tag = tag
+            nsItem.isEnabled = itemDef.enabled
+            nsItem.state = itemDef.checked ? .on : .off
+            nsItem.keyEquivalentModifierMask = parseModifierMask(itemDef.modifiers, shortcut: itemDef.shortcut)
+            statusBindings[tag] = itemDef
+            tag += 1
+            nsMenu.addItem(nsItem)
+        }
+        si.menu = nsMenu
+    }
+
+    @objc private func handleStatusMenuItem(_ sender: NSMenuItem) {
+        guard let item = statusBindings[sender.tag] else { return }
+        emit(item.action, value: item.value, number: item.number)
+    }
+
+    public func setDockVisible(_ visible: Bool) {
+        NSApp.setActivationPolicy(visible ? .regular : .accessory)
+    }
+
+    public func showWindow() {
+        ensureOpen()
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    public func hideWindow() {
+        window?.orderOut(nil)
     }
 
     /// Install or update native macOS top-of-screen `NSMenu` bar items driven from Blood.

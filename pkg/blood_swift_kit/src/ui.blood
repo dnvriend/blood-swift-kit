@@ -21,6 +21,15 @@ pub struct MenuItem {
     pub separator: bool = false
 }
 
+/// Native macOS top-right menu bar icon (`NSStatusBar.system.statusItem`).
+@derive(std.Json, Eq)
+pub struct StatusItem {
+    pub symbol: str = ""
+    pub title: str = ""
+    pub tooltip: str = ""
+    pub items: Vec<MenuItem> = []
+}
+
 /// Top-level native macOS window tree rendered by BloodSwiftKit's SwiftUI engine.
 /// Blood apps use this with zero `.swift` and zero `.m` files.
 @derive(std.Json, Eq)
@@ -32,6 +41,8 @@ pub struct Window {
     pub min_width: f64 = 640.0
     pub min_height: f64 = 420.0
     pub menus: Vec<Menu> = []
+    pub status_item: Option<StatusItem> = .None
+    pub sheet: Option<Node> = .None
     pub root: Node
 }
 
@@ -50,6 +61,7 @@ pub struct Node {
     pub items: Vec<str> = []
     pub columns: Vec<str> = []
     pub rows: Vec<Vec<str>> = []
+    pub menu_items: Vec<MenuItem> = []
     pub x: f64 = 0.0
     pub y: f64 = 0.0
     pub w: f64 = 0.0
@@ -97,6 +109,66 @@ pub fn menu_check(title: str, action: str, number: i64, shortcut: str, checked: 
 
 pub fn menu_separator() -> MenuItem {
     MenuItem { separator: true }
+}
+
+/// Native macOS top-right menu bar icon (`NSStatusItem`) with SF Symbol, optional text, tooltip, and menu.
+pub fn status_item(sf_symbol: str, title: str, tooltip: str, items: Vec<MenuItem>) -> StatusItem {
+    StatusItem { symbol: sf_symbol.clone(), title: title.clone(), tooltip: tooltip.clone(), items: items.clone() }
+}
+
+/// Attach a native macOS right-click context menu to any `Node`.
+pub fn with_context_menu(node: Node, items: Vec<MenuItem>) -> Node {
+    let out = node.clone()
+    out.menu_items = items.clone()
+    out
+}
+
+/// In-window macOS pull-down menu button (`SwiftUI.Menu`).
+pub fn menu_button(label: str, sf_symbol: str, items: Vec<MenuItem>) -> Node {
+    Node { kind: "menu_button", label: label.clone(), value: sf_symbol.clone(), menu_items: items.clone() }
+}
+
+/// Anchored macOS popover button revealing `children` in a callout bubble.
+pub fn popover(label: str, children: Vec<Node>) -> Node {
+    Node { kind: "popover", label: label.clone(), children: children.clone() }
+}
+
+/// Finder file drag-and-drop target emitting dropped file paths to `action`.
+pub fn drop_zone(label: str, action: str, children: Vec<Node>) -> Node {
+    Node { kind: "drop_zone", label: label.clone(), action: action.clone(), children: children.clone() }
+}
+
+/// Native macOS `TabView` (each child's `label` is the tab title; `value` is optional SF Symbol).
+pub fn tab_view(tabs: Vec<Node>) -> Node {
+    Node { kind: "tab_view", style: "expand", children: tabs.clone() }
+}
+
+/// Collapsible hierarchical tree (`OutlineList`) using `children` for nested items.
+pub fn outline_list(nodes: Vec<Node>, selected: str, action: str) -> Node {
+    Node { kind: "outline_list", selected: selected.clone(), action: action.clone(), style: "expand", children: nodes.clone() }
+}
+
+/// Adaptive `LazyVGrid` with minimum column width `min_col_w`.
+pub fn grid(min_col_w: f64, spacing: f64, children: Vec<Node>) -> Node {
+    Node { kind: "grid", w: min_col_w, spacing: spacing, children: children.clone() }
+}
+
+pub fn zstack(children: Vec<Node>) -> Node {
+    Node { kind: "zstack", children: children.clone() }
+}
+
+/// Rich Markdown text rendered via `AttributedString(markdown:)`.
+pub fn markdown(md: str) -> Node {
+    Node { kind: "markdown", text: md.clone() }
+}
+
+/// Floating capsule HUD toast banner (`style`: `"ok"`, `"warning"`, or `"error"`).
+pub fn toast(message: str, sf_symbol: str, style: str) -> Node {
+    Node { kind: "toast", label: message.clone(), value: sf_symbol.clone(), style: style.clone() }
+}
+
+pub fn time_picker(label: str, hh_mm: str, action: str) -> Node {
+    Node { kind: "time_picker", label: label.clone(), text: hh_mm.clone(), action: action.clone() }
 }
 
 // MARK: - Layout & Container Builders

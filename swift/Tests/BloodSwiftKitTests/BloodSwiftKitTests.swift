@@ -4,12 +4,12 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.3.0")
+    @Test("Version returns packed 0.4.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000300)
+        #expect(bsk_version() == 0x000400)
     }
 
-    @Test("BSKWindow decodes native macOS menus and declarative SwiftUI tree from Blood JSON")
+    @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
     func windowTreeWithMenusRoundTrip() throws {
         let win = BSKWindow(
             app_name: "Demo",
@@ -21,6 +21,10 @@ struct BloodSwiftKitTests {
                     BSKMenuItem(title: "Design Mode", action: "mode", number: 0, shortcut: "1", checked: true),
                 ]),
             ],
+            status_item: BSKStatusItem(symbol: "drop.fill", title: "BSK", tooltip: "BloodSwiftKit", items: [
+                BSKMenuItem(title: "Show Window", action: "show"),
+            ]),
+            sheet: BSKNode(kind: "vstack", children: [BSKNode(kind: "heading", label: "Modal")]),
             root: BSKNode(kind: "vstack", children: [
                 BSKNode(kind: "heading", label: "Hello Blood"),
                 BSKNode(kind: "chart", label: "Throughput", rows: [["Mon", "12"], ["Tue", "28"]], style: "bar"),

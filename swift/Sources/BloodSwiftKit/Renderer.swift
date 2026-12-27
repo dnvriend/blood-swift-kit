@@ -37,6 +37,7 @@ public final class BSKTreeHandler: BSKAppHandler {
             if !decoded.menus.isEmpty {
                 BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
             }
+            BSKHost.shared.syncStatusItem(decoded.status_item)
         }
     }
 }
@@ -47,6 +48,18 @@ private struct BSKTreeRootView: View {
     var body: some View {
         BSKNodeView(node: store.state.root, store: store)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .sheet(isPresented: Binding(
+                get: { store.state.sheet != nil },
+                set: { open in if !open { store.send("sheet_dismiss") } }
+            )) {
+                if let sheetNode = store.state.sheet {
+                    VStack(alignment: .leading, spacing: 12) {
+                        BSKNodeView(node: sheetNode, store: store)
+                    }
+                    .padding(20)
+                    .frame(minWidth: 360, minHeight: 180)
+                }
+            }
     }
 }
 
@@ -60,7 +73,7 @@ struct BSKNodeView: View {
     private var sizedHeight: CGFloat? { node.h > 0 ? CGFloat(node.h) : nil }
 
     var body: some View {
-        content
+        let base = content
             .padding(CGFloat(node.padding))
             .frame(
                 width: sizedWidth,
@@ -72,6 +85,23 @@ struct BSKNodeView: View {
                 maxHeight: node.style == "expand" && sizedHeight == nil ? .infinity : nil,
                 alignment: .topLeading
             )
+        if !node.menu_items.isEmpty && node.kind != "menu_button" {
+            base.contextMenu {
+                ForEach(node.menu_items.indices, id: \.self) { i in
+                    let item = node.menu_items[i]
+                    if item.separator {
+                        Divider()
+                    } else {
+                        Button(item.title) {
+                            store.send(item.action, value: item.value, number: item.number)
+                        }
+                        .disabled(!item.enabled)
+                    }
+                }
+            }
+        } else {
+            base
+        }
     }
 
     @ViewBuilder
@@ -215,6 +245,82 @@ struct BSKNodeView: View {
             )
         case "chart":
             BSKChartView(node: node)
+        case "menu_button":
+            Menu {
+                ForEach(node.menu_items.indices, id: \.self) { i in
+                    let item = node.menu_items[i]
+                    if item.separator {
+                        Divider()
+                    } else {
+                        Button(item.title) {
+                            store.send(item.action, value: item.value, number: item.number)
+                        }
+                        .disabled(!item.enabled)
+                    }
+                }
+            } label: {
+                if !node.value.isEmpty {
+                    Label(node.label, systemImage: node.value)
+                } else {
+                    Text(node.label)
+                }
+            }
+        case "popover":
+            BSKPopoverView(node: node, store: store)
+        case "drop_zone":
+            BSKDropZoneView(node: node, action: emitAction, store: store)
+        case "tab_view":
+            TabView {
+                ForEach(node.children.indices, id: \.self) { i in
+                    let child = node.children[i]
+                    BSKNodeView(node: child, store: store)
+                        .tabItem {
+                            if !child.value.isEmpty {
+                                Label(child.label, systemImage: child.value)
+                            } else {
+                                Text(child.label)
+                            }
+                        }
+                }
+            }
+        case "outline_list":
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(node.children.indices, id: \.self) { i in
+                    BSKOutlineRowView(node: node.children[i], action: emitAction, selected: node.selected, store: store)
+                }
+            }
+        case "grid":
+            let minCol = node.w > 40 ? CGFloat(node.w) : 180
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: minCol), spacing: CGFloat(node.spacing))], spacing: CGFloat(node.spacing)) {
+                ForEach(node.children.indices, id: \.self) { i in
+                    BSKNodeView(node: node.children[i], store: store)
+                }
+            }
+        case "zstack":
+            ZStack(alignment: .topLeading) {
+                ForEach(node.children.indices, id: \.self) { i in
+                    BSKNodeView(node: node.children[i], store: store)
+                }
+            }
+        case "markdown":
+            if let attr = try? AttributedString(markdown: node.text) {
+                Text(attr).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(node.text).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case "toast":
+            HStack(spacing: 8) {
+                Image(systemName: node.value.isEmpty ? "checkmark.circle.fill" : node.value)
+                    .foregroundStyle(node.style == "error" ? .red : (node.style == "warning" ? .orange : .green))
+                Text(node.label.isEmpty ? node.text : node.label)
+                    .font(.callout.weight(.medium))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(radius: 6)
+        case "time_picker":
+            BSKTimePickerView(label: node.label, text: node.text, action: emitAction, store: store)
         case "text_field":
             BSKTextFieldView(label: node.label, text: node.text, action: emitAction, store: store)
         case "search_field":
