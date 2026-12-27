@@ -1,0 +1,11 @@
+Package {
+    name: "blood_swift_kit_cli"
+    version: "0.1.0"
+    src: "src"
+    entry: "blood_swift_kit_cli.main"
+    caps: [.Stdio, .Env, .Fs]
+    test_caps: [.Fs]
+    deps: [
+        Dep { name: "blood_swift_kit", caps: [], allow_ffi: true }
+    ]
+}

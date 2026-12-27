@@ -1,0 +1,293 @@
+import AppKit
+import Foundation
+import SwiftUI
+
+/// Window and menu configuration for a BloodSwiftKit-hosted macOS app.
+public struct BSKWindowConfig: Sendable {
+    public var appName: String
+    public var title: String
+    public var width: CGFloat
+    public var height: CGFloat
+    public var minWidth: CGFloat
+    public var minHeight: CGFloat
+    public var useAquaAppearance: Bool
+
+    public init(
+        appName: String = "Blood App",
+        title: String = "Blood App",
+        width: CGFloat = 1120,
+        height: CGFloat = 720,
+        minWidth: CGFloat = 640,
+        minHeight: CGFloat = 420,
+        useAquaAppearance: Bool = false
+    ) {
+        self.appName = appName
+        self.title = title
+        self.width = width
+        self.height = height
+        self.minWidth = minWidth
+        self.minHeight = minHeight
+        self.useAquaAppearance = useAquaAppearance
+    }
+}
+
+/// Callback used by Swift views to push events back into Blood's event loop.
+public typealias BSKEmit = @MainActor (_ action: String, _ value: String, _ number: Int64) -> Void
+
+/// Protocol implemented by apps (SwiftUI or hybrid AppKit+SwiftUI) hosted by BloodSwiftKit.
+@MainActor
+public protocol BSKAppHandler: AnyObject {
+    var windowConfig: BSKWindowConfig { get }
+    func makeContentView(emit: @escaping BSKEmit) -> NSView
+    func present(data: Data, window: NSWindow)
+    func canClose() -> Bool
+    func willClose()
+}
+
+public extension BSKAppHandler {
+    func canClose() -> Bool { true }
+    func willClose() {}
+}
+
+/// Observable store for pure SwiftUI apps: Blood pushes typed `State` snapshots,
+/// and SwiftUI views emit typed `BSKEvent` or custom `Encodable` events back.
+@MainActor
+public final class BSKStore<State: Decodable>: ObservableObject {
+    @Published public var state: State
+    private var emitHandler: BSKEmit?
+    private var rawEmitHandler: ((Data) -> Void)?
+
+    public init(initial: State) {
+        self.state = initial
+    }
+
+    internal func bind(emit: @escaping BSKEmit, rawEmit: @escaping (Data) -> Void) {
+        self.emitHandler = emit
+        self.rawEmitHandler = rawEmit
+    }
+
+    public func send(_ action: String, value: String = "", number: Int64 = 0) {
+        emitHandler?(action, value, number)
+    }
+
+    public func send<E: Encodable>(_ event: E) {
+        rawEmitHandler?(BSKWire.encode(event))
+    }
+
+    public func apply(_ data: Data) {
+        if let decoded = try? BSKWire.decode(State.self, from: data) {
+            self.state = decoded
+        }
+    }
+}
+
+/// Convenience handler that mounts any SwiftUI root `View` backed by a `BSKStore<State>`.
+@MainActor
+public final class BSKSwiftUIHandler<State: Decodable, Content: View>: BSKAppHandler {
+    public let windowConfig: BSKWindowConfig
+    public let store: BSKStore<State>
+    private let rootBuilder: (BSKStore<State>) -> Content
+    private let titleBuilder: ((State) -> String)?
+
+    public init(
+        config: BSKWindowConfig,
+        initial: State,
+        title: ((State) -> String)? = nil,
+        @ViewBuilder rootView: @escaping (BSKStore<State>) -> Content
+    ) {
+        self.windowConfig = config
+        self.store = BSKStore(initial: initial)
+        self.titleBuilder = title
+        self.rootBuilder = rootView
+    }
+
+    public func makeContentView(emit: @escaping BSKEmit) -> NSView {
+        store.bind(emit: emit, rawEmit: { data in
+            BSKHost.shared.enqueueRaw(data)
+        })
+        return NSHostingView(rootView: rootBuilder(store))
+    }
+
+    public func present(data: Data, window: NSWindow) {
+        store.apply(data)
+        if let titleBuilder {
+            window.title = titleBuilder(store.state)
+        }
+    }
+}
+
+/// Central macOS AppKit/SwiftUI host owned by the main thread and driven by Blood via `@_cdecl`.
+@MainActor
+public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    public static let shared = BSKHost()
+
+    public private(set) var window: NSWindow?
+    public private(set) var handler: BSKAppHandler?
+    public let queue = BSKEventQueue()
+    public var updating = false
+    public var closed = false
+    public var pollIntervalMs: UInt64 = 300
+    private var nextPollDeadline: Date?
+
+    private override init() {
+        super.init()
+    }
+
+    /// Register a custom `BSKAppHandler` before Blood calls `bsk_present`.
+    public func register(_ handler: BSKAppHandler) {
+        self.handler = handler
+    }
+
+    /// Convenience registration for pure SwiftUI apps.
+    public func registerSwiftUI<State: Decodable, Content: View>(
+        config: BSKWindowConfig,
+        initial: State,
+        title: ((State) -> String)? = nil,
+        @ViewBuilder rootView: @escaping (BSKStore<State>) -> Content
+    ) {
+        register(BSKSwiftUIHandler(config: config, initial: initial, title: title, rootView: rootView))
+    }
+
+    public func emit(_ action: String, value: String = "", number: Int64 = 0) {
+        guard !updating else { return }
+        queue.pushEvent(BSKEvent(action: action, value: value, number: number))
+    }
+
+    public func enqueueRaw(_ data: Data) {
+        guard !updating else { return }
+        queue.push(data)
+    }
+
+    public func ensureOpen() {
+        if window != nil { return }
+        closed = false
+        let config = handler?.windowConfig ?? BSKWindowConfig()
+
+        let app = NSApplication.shared
+        app.delegate = self
+        app.setActivationPolicy(.regular)
+        installStandardMenus(appName: config.appName)
+        app.finishLaunching()
+
+        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let w = max(config.minWidth, min(config.width, visible.size.width - 40))
+        let h = max(config.minHeight, min(config.height, visible.size.height - 60))
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: w, height: h),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.isReleasedWhenClosed = false
+        win.title = config.title
+        win.contentMinSize = NSSize(width: config.minWidth, height: config.minHeight)
+        if config.useAquaAppearance {
+            win.appearance = NSAppearance(named: .aqua)
+        }
+        win.delegate = self
+
+        if let handler {
+            win.contentView = handler.makeContentView { [weak self] action, value, number in
+                self?.emit(action, value: value, number: number)
+            }
+        }
+
+        self.window = win
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        app.activate(ignoringOtherApps: true)
+    }
+
+    public func present(data: Data) {
+        ensureOpen()
+        guard let window else { return }
+        updating = true
+        defer { updating = false }
+        handler?.present(data: data, window: window)
+    }
+
+    public func pumpNextEvent() -> UInt64 {
+        let interval = pollIntervalMs > 0 ? Double(pollIntervalMs) / 1000.0 : 60.0
+        if nextPollDeadline == nil {
+            nextPollDeadline = Date(timeIntervalSinceNow: interval)
+        }
+        while !closed && queue.isEmpty {
+            autoreleasepool {
+                NSApp.updateWindows()
+                if pollIntervalMs > 0, let deadline = nextPollDeadline, deadline.timeIntervalSinceNow <= 0 {
+                    queue.pushEvent(BSKEvent(action: "poll", value: "", number: 0))
+                    nextPollDeadline = Date(timeIntervalSinceNow: interval)
+                    return
+                }
+                let until = nextPollDeadline ?? Date(timeIntervalSinceNow: interval)
+                if let event = NSApp.nextEvent(
+                    matching: .any,
+                    until: until,
+                    inMode: .default,
+                    dequeue: true
+                ) {
+                    NSApp.sendEvent(event)
+                }
+            }
+        }
+        return closed ? 0 : queue.peekLength()
+    }
+
+    public func closeWindow() {
+        if let win = window {
+            win.close()
+        } else {
+            closed = true
+        }
+    }
+
+    public func resetForTesting() {
+        window?.delegate = nil
+        window?.orderOut(nil)
+        window = nil
+        queue.clear()
+        updating = false
+        closed = false
+        nextPollDeadline = nil
+    }
+
+    // MARK: - NSWindowDelegate & NSApplicationDelegate
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        handler?.canClose() ?? true
+    }
+
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard handler?.canClose() ?? true else { return .terminateCancel }
+        handler?.willClose()
+        return .terminateNow
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        handler?.willClose()
+        closed = true
+    }
+
+    private func installStandardMenus(appName: String) {
+        let bar = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: appName)
+        appMenu.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        bar.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        bar.addItem(editMenuItem)
+
+        NSApp.mainMenu = bar
+    }
+}

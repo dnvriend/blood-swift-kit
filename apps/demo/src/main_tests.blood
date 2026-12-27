@@ -1,0 +1,11 @@
+namespace blood_swift_kit_demo
+
+test "demo reducer handles inc, dec, reset" {
+    let s = DemoState {}
+    let s1 = reduce(s, blood_swift_kit.EventEnvelope { action: "inc" })
+    assert s1.count == 1
+    let s2 = reduce(s1, blood_swift_kit.EventEnvelope { action: "dec" })
+    assert s2.count == 0
+    let s3 = reduce(DemoState { count: 9 }, blood_swift_kit.EventEnvelope { action: "reset" })
+    assert s3.count == 0
+}

@@ -1,0 +1,8 @@
+dist/
+build/
+target/
+.blood/
+.DS_Store
+swift/.build/
+pkg/blood_swift_kit/build/
+apps/demo/build/

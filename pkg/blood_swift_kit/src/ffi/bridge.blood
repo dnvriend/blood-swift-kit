@@ -1,0 +1,15 @@
+namespace blood_swift_kit
+
+/// Low-level C-ABI bridge directly to Swift `@_cdecl("bsk_*")` functions in `libBloodSwiftKit.a`.
+/// Zero Objective-C middleman.
+pub extern service Bridge {
+    fn prepare(app_name: [u8], subdir: [u8]) -> () = "bsk_prepare"
+    fn set_poll_ms(ms: u64) -> () = "bsk_set_poll_ms"
+    fn present(payload: [u8]) -> () = "bsk_present"
+    fn next_event() -> u64 = "bsk_next_event"
+    fn read_event(mut buffer: [u8]) -> () = "bsk_read_event"
+    fn emit_event(payload: [u8]) -> () = "bsk_emit_event"
+    fn close() -> () = "bsk_close"
+    fn is_open() -> u8 = "bsk_is_open"
+    fn version() -> u32 = "bsk_version"
+}

@@ -1,0 +1,56 @@
+namespace blood_swift_kit_demo
+
+extern service DemoViews {
+    fn register() -> () = "bsk_demo_register"
+}
+
+@derive(std.Json, Eq)
+pub struct DemoState {
+    pub title: str = "BloodSwiftKit Demo"
+    pub count: i64 = 0
+    pub status: str = "Zero Objective-C · Pure Swift @_cdecl"
+}
+
+pub fn reduce(state: DemoState, ev: blood_swift_kit.EventEnvelope) -> DemoState {
+    match ev.action {
+        "inc" => DemoState {
+            title: state.title.clone(),
+            count: state.count + 1,
+            status: "Incremented by Blood",
+        },
+        "dec" => DemoState {
+            title: state.title.clone(),
+            count: state.count - 1,
+            status: "Decremented by Blood",
+        },
+        "reset" => DemoState {
+            title: state.title.clone(),
+            count: 0,
+            status: "Reset by Blood",
+        },
+        _ => state,
+    }
+}
+
+pub fn main() -> u8 {
+    provide { DemoViews, blood_swift_kit.Bridge } {
+        blood_swift_kit.prepare("BloodSwiftKit Demo", "")
+        blood_swift_kit.set_poll_ms(0)
+        DemoViews.register()
+        let state = DemoState {}
+        blood_swift_kit.present_json(std.json.encode(state))
+        loop {
+            match blood_swift_kit.next_event() {
+                .None => return 0,
+                .Some(ev) => {
+                    if ev.action == "quit" && blood_swift_kit.is_open() {
+                        blood_swift_kit.close()
+                        return 0
+                    }
+                    state = reduce(state, ev)
+                    blood_swift_kit.present_json(std.json.encode(state))
+                },
+            }
+        }
+    }
+}

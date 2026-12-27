@@ -1,0 +1,81 @@
+namespace blood_swift_kit
+
+/// Standard event envelope matching `BSKEvent` in Swift (`BloodSwiftKit`).
+@derive(std.Json, Eq)
+pub struct EventEnvelope {
+    pub action: str
+    pub value: str = ""
+    pub number: i64 = 0
+}
+
+/// Normalize working directory when launched from macOS Finder (`/` -> `~/Library/Application Support/<app_name>`).
+pub fn prepare(app_name: str, subdir: str) -> () needs { Bridge } {
+    Bridge.prepare(std.bytes.of_str(app_name), std.bytes.of_str(subdir))
+}
+
+/// Configure idle poll interval in milliseconds (`0` disables idle poll events).
+pub fn set_poll_ms(ms: u64) -> () needs { Bridge } {
+    Bridge.set_poll_ms(ms)
+}
+
+/// Push raw UTF-8/JSON or binary bytes to the registered Swift `BSKAppHandler`.
+pub fn present_bytes(payload: [u8]) -> () needs { Bridge } {
+    Bridge.present(payload)
+}
+
+/// Push a JSON-encoded string snapshot to the registered Swift `BSKAppHandler`.
+pub fn present_json(json: str) -> () needs { Bridge } {
+    present_bytes(std.bytes.of_str(json))
+}
+
+/// Block on the macOS runloop until the next event arrives or the window closes.
+/// Returns `.None` when the window has closed.
+pub fn next_event_bytes() -> Option<std.bytes.Bytes> needs { Bridge } {
+    let n = Bridge.next_event()
+    if n == 0 {
+        return .None
+    }
+    let buf = std.bytes.Bytes.with_capacity(n)
+    while buf.len() < n {
+        buf.push_byte(0u8)
+    }
+    Bridge.read_event(mut buf.slice_mut(0, n))
+    .Some(buf)
+}
+
+/// Block until the next `EventEnvelope` arrives, decoding it automatically.
+/// Returns `.None` when the window closes or if an event cannot be decoded.
+pub fn next_event() -> Option<EventEnvelope> needs { Bridge } {
+    match next_event_bytes() {
+        .None => .None,
+        .Some(buf) => {
+            try {
+                let text = buf.to_str()?
+                .Some(std.json.decode<EventEnvelope>(text)?)
+            } catch {
+                std.Malformed { .. } => .None,
+                std.json.Bad { .. } => .None,
+            }
+        },
+    }
+}
+
+/// Close the hosted macOS window cleanly.
+pub fn close() -> () needs { Bridge } {
+    Bridge.close()
+}
+
+/// Returns true if the hosted macOS window is currently open.
+pub fn is_open() -> bool needs { Bridge } {
+    Bridge.is_open() != 0u8
+}
+
+/// Packed runtime version `(major << 16) | (minor << 8) | patch`.
+pub fn runtime_version() -> u32 needs { Bridge } {
+    Bridge.version()
+}
+
+/// Human-readable BloodSwiftKit version string.
+pub fn kit_version() -> str {
+    "0.1.0"
+}
