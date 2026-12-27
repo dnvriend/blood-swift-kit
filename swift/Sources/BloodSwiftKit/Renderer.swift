@@ -345,6 +345,7 @@ struct BSKNodeView: View {
             .buttonStyle(.bordered)
         case "code_editor":
             BSKCodeEditorView(node: node, action: emitAction, store: store)
+                .clipped()
         case "secure_field":
             BSKSecureFieldView(label: node.label, text: node.text, action: emitAction, store: store)
         case "date_picker":

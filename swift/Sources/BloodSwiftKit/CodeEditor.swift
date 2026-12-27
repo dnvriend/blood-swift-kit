@@ -380,22 +380,16 @@ struct BSKCodeEditorView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
         scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
+        scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .textBackgroundColor
 
-        let storage = NSTextStorage()
+        let tv = BSKCodeTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         let lm = BSKCodeLayoutManager()
-        storage.addLayoutManager(lm)
-        context.coordinator.textStorage = storage
+        tv.textContainer?.replaceLayoutManager(lm)
         context.coordinator.layoutManager = lm
-        let tc = NSTextContainer(size: NSSize(width: 800, height: CGFloat.greatestFiniteMagnitude))
-        tc.widthTracksTextView = true
-        lm.addTextContainer(tc)
-
-        let tv = BSKCodeTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), textContainer: tc)
         tv.minSize = NSSize(width: 0, height: 0)
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isEditable = true
@@ -411,9 +405,12 @@ struct BSKCodeEditorView: NSViewRepresentable {
         tv.isHorizontallyResizable = false
         tv.isVerticallyResizable = true
         tv.autoresizingMask = [.width]
+        tv.textContainer?.containerSize = NSSize(width: 800, height: CGFloat.greatestFiniteMagnitude)
+        tv.textContainer?.widthTracksTextView = true
         tv.textContainerInset = NSSize(width: 8, height: 8)
         tv.drawsBackground = true
         tv.backgroundColor = .textBackgroundColor
+        tv.textColor = .labelColor
         tv.insertionPointColor = .controlAccentColor
         tv.delegate = context.coordinator
 
