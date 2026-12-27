@@ -229,10 +229,22 @@ public func bsk_read_result(_ buf: UnsafeMutablePointer<UInt8>?, _ len: Int) {
     }
 }
 
+/// Capture the active `NSWindow` directly to a PNG file. Returns `1` on success, `0` on failure.
+@_cdecl("bsk_capture_screenshot")
+public func bsk_capture_screenshot(_ pathPtr: UnsafePointer<UInt8>?, _ pathLen: Int) -> UInt8 {
+    autoreleasepool {
+        let path = decodeUTF8(pathPtr, pathLen)
+        guard !path.isEmpty else { return 0 }
+        return MainActor.assumeIsolated {
+            BSKHost.shared.captureWindowPNG(to: path) ? 1 : 0
+        }
+    }
+}
+
 @_cdecl("bsk_version")
 public func bsk_version() -> UInt32 {
-    // 0.6.0 packed as (major << 16) | (minor << 8) | patch
-    return (0 << 16) | (6 << 8) | 0
+    // 0.7.0 packed as (major << 16) | (minor << 8) | patch
+    return (0 << 16) | (7 << 8) | 0
 }
 
 private func copyBytes(_ ptr: UnsafePointer<UInt8>?, _ len: Int) -> Data {

@@ -135,6 +135,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusBindings: [Int: BSKMenuItem] = [:]
     private var floatingPanels: [String: NSPanel] = [:]
     private var currentAppearance: String = "dark"
+    private var registeredSlug: String = ""
     public var lastResultData: Data = Data()
 
     private override init() {
@@ -205,6 +206,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.center()
         win.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps: true)
+        registerLiveApp(appName: config.appName, title: win.title, size: win.frame.size)
     }
 
     public func present(data: Data) {
@@ -213,6 +215,94 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updating = true
         defer { updating = false }
         handler?.present(data: data, window: window)
+        let appName = handler?.windowConfig.appName ?? "blood-app"
+        registerLiveApp(appName: appName, title: window.title, size: window.frame.size)
+    }
+
+    /// Capture the live `NSWindow` directly to a PNG file (no Screen Recording permission required).
+    public func captureWindowPNG(to path: String) -> Bool {
+        guard let window, let targetView = window.contentView?.superview ?? window.contentView else {
+            return false
+        }
+        targetView.layoutSubtreeIfNeeded()
+        let bounds = targetView.bounds
+        guard bounds.width > 0, bounds.height > 0,
+              let rep = targetView.bitmapImageRepForCachingDisplay(in: bounds) else {
+            return false
+        }
+        targetView.cacheDisplay(in: bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            return false
+        }
+        let url = URL(fileURLWithPath: path)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try png.write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func slugify(_ name: String) -> String {
+        let lower = name.lowercased()
+        let mapped = lower.map { ch -> Character in
+            (ch.isLetter || ch.isNumber) ? ch : "-"
+        }
+        let s = String(mapped).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return s.isEmpty ? "blood-app" : s
+    }
+
+    private func registerLiveApp(appName: String, title: String, size: NSSize) {
+        let dir = "/tmp/bsk-apps"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let slug = slugify(appName)
+        registeredSlug = slug
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let meta: [String: Any] = [
+            "slug": slug,
+            "app_name": appName,
+            "title": title,
+            "pid": pid,
+            "width": Int(size.width.rounded()),
+            "height": Int(size.height.rounded()),
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: "\(dir)/\(slug).json"), options: .atomic)
+        }
+    }
+
+    private func unregisterLiveApp() {
+        guard !registeredSlug.isEmpty else { return }
+        let dir = "/tmp/bsk-apps"
+        try? FileManager.default.removeItem(atPath: "\(dir)/\(registeredSlug).json")
+        try? FileManager.default.removeItem(atPath: "\(dir)/\(registeredSlug).screenshot.req")
+        registeredSlug = ""
+    }
+
+    private func checkScreenshotRequest() {
+        guard !registeredSlug.isEmpty else { return }
+        let dir = "/tmp/bsk-apps"
+        let reqPath = "\(dir)/\(registeredSlug).screenshot.req"
+        guard FileManager.default.fileExists(atPath: reqPath),
+              let outPath = try? String(contentsOfFile: reqPath, encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !outPath.isEmpty else {
+            return
+        }
+        try? FileManager.default.removeItem(atPath: reqPath)
+        let ok = captureWindowPNG(to: outPath)
+        let size = window?.frame.size ?? .zero
+        let resp: [String: Any] = [
+            "ok": ok,
+            "slug": registeredSlug,
+            "path": outPath,
+            "width": Int(size.width.rounded()),
+            "height": Int(size.height.rounded()),
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: resp, options: [.sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: "\(dir)/\(registeredSlug).screenshot.done"), options: .atomic)
+        }
     }
 
     public func pumpNextEvent() -> UInt64 {
@@ -224,6 +314,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             autoreleasepool {
                 NSApp.updateWindows()
                 if pollIntervalMs > 0, let deadline = nextPollDeadline, deadline.timeIntervalSinceNow <= 0 {
+                    checkScreenshotRequest()
                     queue.pushEvent(BSKEvent(action: "poll", value: "", number: 0))
                     nextPollDeadline = Date(timeIntervalSinceNow: interval)
                     return
@@ -270,6 +361,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.orderOut(nil)
         }
         floatingPanels.removeAll()
+        unregisterLiveApp()
         lastResultData = Data()
     }
 
@@ -480,6 +572,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func windowWillClose(_ notification: Notification) {
         handler?.willClose()
+        unregisterLiveApp()
         closed = true
     }
 

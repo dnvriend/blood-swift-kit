@@ -30,5 +30,6 @@ pub extern service Bridge {
     fn notify(title: [u8], subtitle: [u8], body: [u8]) -> () = "bsk_notify"
     fn open_url(url: [u8]) -> u8 = "bsk_open_url"
     fn reveal_in_finder(path: [u8]) -> () = "bsk_reveal_in_finder"
+    fn capture_screenshot(path: [u8]) -> u8 = "bsk_capture_screenshot"
     fn version() -> u32 = "bsk_version"
 }

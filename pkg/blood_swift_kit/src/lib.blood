@@ -177,5 +177,10 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.6.0"
+    "0.7.0"
+}
+
+/// Capture the active native macOS window directly to a PNG file (no Screen Recording permission required).
+pub fn capture_screenshot(path: str) -> bool needs { Bridge } {
+    Bridge.capture_screenshot(std.bytes.of_str(path)) != 0u8
 }
