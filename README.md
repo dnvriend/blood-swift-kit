@@ -1,37 +1,68 @@
+<div align="center">
+  <img alt="BloodSwiftKit — Zero-Swift, Zero-ObjC Native SwiftUI for Blood on macOS" src="docs/media/hero.png" width="100%">
+</div>
+
 # BloodSwiftKit
 
-**Direct, zero-Objective-C Swift & SwiftUI interop for [Blood](https://blood-lang.org) on macOS.**
+**Zero-Swift, zero-Objective-C native SwiftUI for [Blood](https://blood-lang.org) on macOS.**
 
-BloodSwiftKit eliminates `.m` Objective-C glue, manual `next_event`/`read_event` byte-buffer polling, and untyped `NSDictionary` / `[String: Any]` dictionaries when building native macOS apps in Blood.
+BloodSwiftKit eliminates `.m` Objective-C glue, `.swift` view files in consuming Blood apps, manual `next_event`/`read_event` byte-buffer polling, and untyped `NSDictionary` / `[String: Any]` dictionaries when building native macOS apps in Blood.
 
-## How It Works
+## Architecture
 
-```text
-Blood App (.blood)
-  └── blood_swift_kit (extern service Bridge, zero unsafe)
-        └── ARM64 C ABI (@_cdecl "bsk_*") — zero Objective-C (.m)
-              └── libBloodSwiftKit.a (pure Swift 6 runtime + BSKHost + BSKStore)
-                    └── Your SwiftUI / AppKit views (import BloodSwiftKit)
-```
+<div align="center">
+  <img alt="BloodSwiftKit Direct ARM64 C-ABI SwiftUI Architecture" src="docs/media/architecture.png" width="100%">
+</div>
 
-- **Zero Objective-C:** Swift exports `@_cdecl("bsk_*")` directly into `libBloodSwiftKit.a` alongside `BloodSwiftKit.swiftmodule`.
-- **Typed State & Events:** SwiftUI views bind to `BSKHost` / `BSKStore<State, Event>` with `Codable` structs instead of `[String: Any]`.
-- **Testable via Blood Capabilities:** `Bridge` is an `extern service`, so Blood app logic and event loops run headlessly in `blood test --guard` with mock layers.
-- **Built-in Codegen (`bsk` CLI):** Generate matching Blood `@derive(std.Json)` structs and Swift `Codable` structs from a single JSON schema.
+- **Zero Swift & Zero Objective-C in your app repo:** Write 100% `.blood` using `blood_swift_kit.Window` and composable SwiftUI nodes (`vstack`, `hstack`, `toolbar`, `hsplit`, `vsplit`, `scroll`, `card`, `canvas`, `table`, `list`, `button`, `text_field`, `search_field`, `segmented`, `text_editor`).
+- **Direct ARM64 C ABI (`@_cdecl`):** `libBloodSwiftKit.a` exports `@_cdecl("bsk_*")` symbols directly — zero `.m` middleman, zero IPC overhead, one signed native macOS binary (`513 KB` demo `.app`).
+- **Testable via Blood Capabilities:** `Bridge` is an `extern service`, so Blood app state, reducers, and UI trees run headlessly in `blood test --guard`.
+- **Built-in Codegen (`bsk` CLI):** Generate matching Blood `@derive(std.Json)` structs and Swift `Codable` structs from a single JSON schema when you also want custom Swift extensions.
 
 ## Quickstart
 
 ```sh
-make pipeline     # doctor -> swift-lib -> swift-test -> demo-swift -> lock -> check -> lint -> quality -> test -> build -> dist -> dist-verify -> security
-make run-demo     # launch the native SwiftUI demo app
-make run-cli      # run the bsk CLI
+make pipeline       # doctor -> swift-lib -> swift-test -> lock -> check -> lint -> quality -> test -> build -> dist -> dist-verify -> security
+make run-demo       # launch the 100% pure-Blood native SwiftUI demo app
+make run-cli        # run the bsk CLI
+make media-stills   # regenerate docs/media/{hero,architecture,og-social}.png via Bloodshot
 ```
 
 ## Using BloodSwiftKit in Your Blood App
 
-1. Build `libBloodSwiftKit.a` and `BloodSwiftKit.swiftmodule`:
-   ```sh
-   make -C /path/to/blood-swift-kit swift-lib
-   ```
-2. Compile your app's SwiftUI views with `-I /path/to/blood-swift-kit/pkg/blood_swift_kit/build` and `import BloodSwiftKit`.
-3. Depend on `blood_swift_kit` in your `package.blood` (with `allow_ffi: true`) and call `blood_swift_kit.prepare(...)`, `blood_swift_kit.present(...)`, and `blood_swift_kit.next_event()`!
+Add `blood_swift_kit` to your `package.blood` — **no `ffi:` block, no `.swift` files, and no `swiftc` step needed**:
+
+```blood
+deps: [
+    Dep {
+        name: "blood_swift_kit"
+        source: .Git { url: "https://github.com/dnvriend/blood-swift-kit", tag: "v0.2.0", path: "pkg/blood_swift_kit" }
+        caps: []
+        allow_ffi: true
+    }
+]
+```
+
+Then render native SwiftUI directly from Blood:
+
+```blood
+provide { blood_swift_kit.Bridge } {
+    blood_swift_kit.prepare("My App", "")
+    blood_swift_kit.render(blood_swift_kit.Window {
+        app_name: "My App",
+        title: "Hello from Blood",
+        root: blood_swift_kit.vstack(16.0, 24.0, [
+            blood_swift_kit.heading("100% Blood · Native SwiftUI"),
+            blood_swift_kit.primary_button("Click me", "click", ""),
+        ]),
+    })
+}
+```
+
+## Media & Social Preview
+
+Canonical stills and the `1280×640` GitHub/X Social Preview card (`docs/media/og-social.png`) are generated from [`media/bloodshot/main.blood`](media/bloodshot/main.blood) via [Bloodshot](https://github.com/blood-lang/bloodshot):
+
+| Hero (`1920×1080`) | Architecture (`1920×1080`) | Social Preview (`1280×640`) |
+|---|---|---|
+| ![Hero](docs/media/hero.png) | ![Architecture](docs/media/architecture.png) | ![OG Social](docs/media/og-social.png) |

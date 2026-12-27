@@ -6,3 +6,4 @@ target/
 swift/.build/
 pkg/blood_swift_kit/build/
 apps/demo/build/
+build/media/

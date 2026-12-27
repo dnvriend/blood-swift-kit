@@ -1,0 +1,287 @@
+/// BloodSwiftKit canonical hero, architecture, and OG social media film.
+/// Stage coordinates: 960 x 540 points (renders 1920x1080 @ 2x and 1280x640 OG).
+namespace bloodshot.blood_swift_kit
+
+priv const BG: ui.Color = ui.Color.srgb(11u8, 13u8, 17u8, 1.0)
+priv const CARD_BG: ui.Color = ui.Color.srgb(20u8, 23u8, 30u8, 1.0)
+priv const CARD_HI: ui.Color = ui.Color.srgb(28u8, 32u8, 42u8, 1.0)
+priv const BORDER: ui.Color = ui.Color.srgb(52u8, 58u8, 72u8, 1.0)
+priv const CRIMSON: ui.Color = ui.Color.srgb(228u8, 45u8, 72u8, 1.0)
+priv const CRIMSON_TEXT: ui.Color = ui.Color.srgb(255u8, 128u8, 146u8, 1.0)
+priv const CRIMSON_DIM: ui.Color = ui.Color.srgb(92u8, 24u8, 36u8, 1.0)
+priv const AMBER: ui.Color = ui.Color.srgb(245u8, 166u8, 66u8, 1.0)
+priv const EMERALD: ui.Color = ui.Color.srgb(58u8, 206u8, 140u8, 1.0)
+priv const INK: ui.Color = ui.Color.srgb(244u8, 246u8, 250u8, 1.0)
+priv const MUTED: ui.Color = ui.Color.srgb(156u8, 164u8, 180u8, 1.0)
+priv const CODE_BG: ui.Color = ui.Color.srgb(16u8, 19u8, 25u8, 1.0)
+
+priv fn clock() -> bloodshot.BeatGrid { bloodshot.BeatGrid.new(120.0) }
+
+priv fn draw_centered(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    text: str,
+    cx: f32,
+    y: f32,
+    size_pt: f32,
+    face: u8,
+    ink: ui.Color,
+    w: f32,
+) {
+    bloodshot.draw_text_spec(
+        mut v,
+        mut stage,
+        key,
+        text,
+        bloodshot.TextSpec { x: cx - w * 0.5, y: y, size_pt: size_pt, face: face, ink: ink },
+    )
+}
+
+priv fn draw_badge_pill(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    text: str,
+    cx: f32,
+    y: f32,
+    pw: f32,
+    ph: f32,
+    border: ui.Color,
+    ink: ui.Color,
+    tw: f32,
+) {
+    let rect = ui.Rect.new(cx - pw * 0.5, y, pw, ph)
+    let _ = bloodshot.draw_pill_spec(
+        mut v,
+        "${key}_bg",
+        rect,
+        bloodshot.PillSpec { fill: CARD_BG, border: border, border_w: 1.5 },
+    )
+    draw_centered(mut v, mut stage, "${key}_tx", text, cx, y + 9.0, 14.0, ui.FACE_SEMIBOLD, ink, tw)
+}
+
+priv fn draw_arch_card(
+    mut v: ui.View<bloodshot.PreviewMsg>,
+    mut stage: bloodshot.Stage,
+    key: str,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    accent: ui.Color,
+    eyebrow: str,
+    title: str,
+    line1: str,
+    line2: str,
+    line3: str,
+) {
+    let rect = ui.Rect.new(x, y, w, h)
+    let _ = bloodshot.draw_panel_spec(
+        mut v,
+        "${key}_box",
+        rect,
+        bloodshot.PanelSpec { radius: 14.0, fill: CARD_BG, border: accent, border_w: 1.5, shadow_alpha: 0.35 },
+    )
+    let bar = ui.Rect.new(x + 18.0, y + 16.0, 36.0, 4.0)
+    let _ = bloodshot.draw_panel_spec(mut v, "${key}_bar", bar, bloodshot.PanelSpec { radius: 2.0, fill: accent })
+    bloodshot.draw_text_spec(mut v, mut stage, "${key}_ey", eyebrow, bloodshot.TextSpec { x: x + 18.0, y: y + 30.0, size_pt: 11.0, face: ui.FACE_MONO, ink: accent })
+    bloodshot.draw_text_spec(mut v, mut stage, "${key}_ti", title, bloodshot.TextSpec { x: x + 18.0, y: y + 52.0, size_pt: 22.0, face: ui.FACE_BOLD, ink: INK })
+    bloodshot.draw_text_spec(mut v, mut stage, "${key}_l1", line1, bloodshot.TextSpec { x: x + 18.0, y: y + 98.0, size_pt: 13.0, face: ui.FACE_MONO, ink: MUTED })
+    bloodshot.draw_text_spec(mut v, mut stage, "${key}_l2", line2, bloodshot.TextSpec { x: x + 18.0, y: y + 124.0, size_pt: 13.0, face: ui.FACE_MONO, ink: MUTED })
+    bloodshot.draw_text_spec(mut v, mut stage, "${key}_l3", line3, bloodshot.TextSpec { x: x + 18.0, y: y + 150.0, size_pt: 13.0, face: ui.FACE_MONO, ink: INK })
+}
+
+@derive(Copy)
+pub struct KitRig {
+    pub eyebrow_w: f32
+    pub title_w: f32
+    pub sub_w: f32
+    pub p1_w: f32
+    pub p2_w: f32
+    pub p3_w: f32
+    pub p4_w: f32
+    pub code_w: f32
+    pub arch_title_w: f32
+    pub arch_sub_w: f32
+    pub pipe_w: f32
+}
+
+impl bloodshot.Painter for KitRig {
+    fn draw(r: KitRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let cut_ns = clock().beat_ns(5)
+        let root_st = v.style(ui.Style { bg: .Some(BG) })
+
+        v.stack("root", ui.Box { style: root_st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade.apple_dark())
+
+            // Subtle top crimson hairline accent
+            let top_bar = ui.Rect.new(0.0, 0.0, 960.0, 3.0)
+            let _ = bloodshot.draw_panel_spec(mut v, "top_bar", top_bar, bloodshot.PanelSpec { fill: CRIMSON })
+
+            if t < cut_ns {
+                // BEAT 0: Canonical Hero & GitHub/X OG Social Card
+                let pulse = bloodshot.ramp(t, 0u64, bloodshot.ms(900))
+                let glow_w = 180.0 + 520.0 * pulse
+                let glow = ui.Rect.new(480.0 - glow_w * 0.5, 250.0, glow_w, 2.0)
+                let _ = bloodshot.draw_panel_spec(mut v, "hero_rail", glow, bloodshot.PanelSpec { fill: CRIMSON })
+
+                draw_badge_pill(
+                    mut v, mut stage, "eyebrow",
+                    "BLOOD 0.0.25  ·  MACOS ARM64  ·  v0.2.0",
+                    480.0, 74.0, 340.0, 32.0, CRIMSON, CRIMSON_TEXT, r.eyebrow_w,
+                )
+
+                draw_centered(mut v, mut stage, "title", "BloodSwiftKit", 480.0, 126.0, 66.0, ui.FACE_BOLD, INK, r.title_w)
+                draw_centered(
+                    mut v, mut stage, "sub",
+                    "Zero-Swift, Zero-ObjC Native SwiftUI for Blood on macOS",
+                    480.0, 210.0, 20.0, ui.FACE_MEDIUM, MUTED, r.sub_w,
+                )
+
+                // Four proof pills
+                draw_badge_pill(mut v, mut stage, "p1", "0 .swift in app", 190.0, 286.0, 174.0, 36.0, CRIMSON, INK, r.p1_w)
+                draw_badge_pill(mut v, mut stage, "p2", "0 .m Obj-C glue", 384.0, 286.0, 174.0, 36.0, CRIMSON, INK, r.p2_w)
+                draw_badge_pill(mut v, mut stage, "p3", "ARM64 @_cdecl", 578.0, 286.0, 174.0, 36.0, AMBER, INK, r.p3_w)
+                draw_badge_pill(mut v, mut stage, "p4", "513 KB .app", 772.0, 286.0, 166.0, 36.0, EMERALD, INK, r.p4_w)
+
+                // Bottom code bar
+                let code_box = ui.Rect.new(96.0, 376.0, 768.0, 76.0)
+                let _ = bloodshot.draw_panel_spec(
+                    mut v, "code_box", code_box,
+                    bloodshot.PanelSpec { radius: 12.0, fill: CODE_BG, border: BORDER, border_w: 1.2 },
+                )
+                let dot1 = ui.Rect.new(116.0, 392.0, 8.0, 8.0)
+                let dot2 = ui.Rect.new(130.0, 392.0, 8.0, 8.0)
+                let dot3 = ui.Rect.new(144.0, 392.0, 8.0, 8.0)
+                let _ = bloodshot.draw_panel_spec(mut v, "d1", dot1, bloodshot.PanelSpec { radius: 4.0, fill: CRIMSON })
+                let _ = bloodshot.draw_panel_spec(mut v, "d2", dot2, bloodshot.PanelSpec { radius: 4.0, fill: AMBER })
+                let _ = bloodshot.draw_panel_spec(mut v, "d3", dot3, bloodshot.PanelSpec { radius: 4.0, fill: EMERALD })
+
+                draw_centered(
+                    mut v, mut stage, "code",
+                    "blood_swift_kit.render(Window { title: \"Native SwiftUI\", root: vstack(...) })",
+                    480.0, 414.0, 14.0, ui.FACE_MONO, INK, r.code_w,
+                )
+            } else {
+                // BEAT 1: Architecture & Dataflow Plate
+                let local_t = t - cut_ns
+                let u = bloodshot.ramp(local_t, bloodshot.ms(120), bloodshot.ms(1600))
+
+                draw_centered(mut v, mut stage, "at", "Direct ARM64 C-ABI SwiftUI Engine", 480.0, 48.0, 36.0, ui.FACE_BOLD, INK, r.arch_title_w)
+                draw_centered(
+                    mut v, mut stage, "as",
+                    "Write 100% Blood — BloodSwiftKit owns the SwiftUI view tree, runloop, and event queue",
+                    480.0, 96.0, 16.0, ui.FACE_MEDIUM, MUTED, r.arch_sub_w,
+                )
+
+                // Signal rails connecting the 3 tiers
+                let rail1 = ui.Rect.new(306.0, 248.0, 56.0, 3.0)
+                let rail2 = ui.Rect.new(598.0, 248.0, 56.0, 3.0)
+                let _ = bloodshot.draw_panel_spec(mut v, "rail1", rail1, bloodshot.PanelSpec { fill: CRIMSON })
+                let _ = bloodshot.draw_panel_spec(mut v, "rail2", rail2, bloodshot.PanelSpec { fill: AMBER })
+
+                // Traveling signal dot
+                let dot_x = 308.0 + 340.0 * u
+                let pulse_dot = ui.Rect.new(dot_x, 244.0, 11.0, 11.0)
+                let _ = bloodshot.draw_panel_spec(mut v, "sig_dot", pulse_dot, bloodshot.PanelSpec { radius: 5.5, fill: INK })
+
+                draw_arch_card(
+                    mut v, mut stage, "c1", 56.0, 154.0, 250.0, 196.0, CRIMSON_TEXT,
+                    "TIER 1 · YOUR REPO", "Blood App",
+                    "100% .blood source", "Window + Node DSL", "0 .swift  ·  0 .m",
+                )
+                draw_arch_card(
+                    mut v, mut stage, "c2", 362.0, 154.0, 236.0, 196.0, AMBER,
+                    "TIER 2 · C ABI", "BloodSwiftKit",
+                    "@_cdecl(\"bsk_render\")", "libBloodSwiftKit.a", "No Objective-C glue",
+                )
+                draw_arch_card(
+                    mut v, mut stage, "c3", 654.0, 154.0, 250.0, 196.0, EMERALD,
+                    "TIER 3 · MACOS", "Native SwiftUI",
+                    "NSApplication + Host", "NSHostingView tree", "Typed EventQueue",
+                )
+
+                // Pipeline bar at bottom
+                let pipe_box = ui.Rect.new(56.0, 404.0, 848.0, 64.0)
+                let _ = bloodshot.draw_panel_spec(
+                    mut v, "pipe_box", pipe_box,
+                    bloodshot.PanelSpec { radius: 12.0, fill: CARD_HI, border: BORDER, border_w: 1.2 },
+                )
+                draw_centered(
+                    mut v, mut stage, "pipe",
+                    "doctor -> swift-lib -> swift-test -> check -> lint -> bandage -> test --guard -> signed .app",
+                    480.0, 428.0, 13.0, ui.FACE_MONO, INK, r.pipe_w,
+                )
+            }
+        }
+    }
+}
+
+priv fn build_scene(path: str) -> bloodshot.Scene<KitRig> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let g = clock()
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Hero")
+    seq.seek(g.beat_ns(5))
+    let _ = seq.beat("Architecture")
+    seq.seek(g.beat_ns(10))
+
+    let track = audio.sfx.Track.new(g.beat_ns(10), 48000u32)
+    track.add_harmonic_tick(g.beat_s(0) + 0.08, 330.0, -0.25, -18.0)
+    track.add_anticipation_riser(g.beat_s(5), 0.25, -24.0)
+    track.add_harmonic_tick(g.beat_s(5), 523.25, 0.25, -12.0)
+    bloodshot.write_wav_i16(path, track.master_clean(-21.5, -2.5))?
+
+    bloodshot.Scene<KitRig> {
+        title: "BloodSwiftKit"
+        duration_ns: g.beat_ns(10)
+        tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(4u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: KitRig {
+            eyebrow_w: bloodshot.exact_advance("BLOOD 0.0.25  ·  MACOS ARM64  ·  v0.2.0", 14.0, ui.FACE_SEMIBOLD)
+            title_w: bloodshot.exact_advance("BloodSwiftKit", 66.0, ui.FACE_BOLD)
+            sub_w: bloodshot.exact_advance("Zero-Swift, Zero-ObjC Native SwiftUI for Blood on macOS", 20.0, ui.FACE_MEDIUM)
+            p1_w: bloodshot.exact_advance("0 .swift in app", 14.0, ui.FACE_SEMIBOLD)
+            p2_w: bloodshot.exact_advance("0 .m Obj-C glue", 14.0, ui.FACE_SEMIBOLD)
+            p3_w: bloodshot.exact_advance("ARM64 @_cdecl", 14.0, ui.FACE_SEMIBOLD)
+            p4_w: bloodshot.exact_advance("513 KB .app", 14.0, ui.FACE_SEMIBOLD)
+            code_w: bloodshot.exact_advance("blood_swift_kit.render(Window { title: \"Native SwiftUI\", root: vstack(...) })", 14.0, ui.FACE_MONO)
+            arch_title_w: bloodshot.exact_advance("Direct ARM64 C-ABI SwiftUI Engine", 36.0, ui.FACE_BOLD)
+            arch_sub_w: bloodshot.exact_advance("Write 100% Blood — BloodSwiftKit owns the SwiftUI view tree, runloop, and event queue", 16.0, ui.FACE_MEDIUM)
+            pipe_w: bloodshot.exact_advance("doctor -> swift-lib -> swift-test -> check -> lint -> bandage -> test --guard -> signed .app", 13.0, ui.FACE_MONO)
+        }
+        cuts: [g.beat_ns(5)]
+        holds: []
+        auto_glide: true
+        audio: [bloodshot.AudioClip.single(path)]
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        match params.finish()? {
+            .Some(opts) => {
+                let tmp_dir = std.sys.temp_dir()
+                let (pid, nonce) = std.sys.Fs.temp_seed("blood-swift-kit")
+                let wav = std.path.join_in(std.path.host_flavor(), tmp_dir, "bloodshot-bsk-${pid}-${nonce}.wav")
+                defer { std.sys.Fs.remove(wav) ?? () }
+                bloodshot.run_scene_cli(build_scene(wav)?, opts)
+            }
+            .None => 0u8
+        }
+    } catch {
+        e => { std.sys.Stdio.eprintln("BloodSwiftKit film: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}

@@ -112,3 +112,30 @@ run-demo: ## Launch native macOS SwiftUI demo app (100% Blood, zero Swift)
 
 clean: ## Remove build artifacts and local Blood store cache
 	rm -rf dist build target .blood pkg/blood_swift_kit/build apps/demo/build swift/.build
+
+BLOODSHOT_DIR ?= /Users/dennisvriend/projects/blood-study/bloodshot
+MEDIA_SLUG    ?= blood_swift_kit
+
+.PHONY: media-stage media-verify media-stills media-video media-clean
+
+media-stage: ## Stage media/bloodshot into Bloodshot studies workspace
+	mkdir -p "$(BLOODSHOT_DIR)/src/examples/studies/$(MEDIA_SLUG)"
+	rsync -a --delete media/bloodshot/ "$(BLOODSHOT_DIR)/src/examples/studies/$(MEDIA_SLUG)/"
+
+media-verify: media-stage ## Verify Bloodshot film (must report CLEAN)
+	cd "$(BLOODSHOT_DIR)" && ./scripts/bloodshot verify "$(MEDIA_SLUG)"
+
+media-stills: media-verify ## Export canonical hero, architecture, and 1280x640 OG social stills
+	mkdir -p docs/media
+	cd "$(BLOODSHOT_DIR)" && ./target/$(MEDIA_SLUG) --stills target/$(MEDIA_SLUG)-stills --at f55,f210 --json
+	cp "$(BLOODSHOT_DIR)/target/$(MEDIA_SLUG)-stills/f55.png" docs/media/hero.png
+	cp "$(BLOODSHOT_DIR)/target/$(MEDIA_SLUG)-stills/f210.png" docs/media/architecture.png
+	ffmpeg -y -loglevel error -i docs/media/hero.png -vf "crop=1920:960:0:60,scale=1280:640:flags=lanczos" docs/media/og-social.png
+
+media-video: media-verify ## Render 1080p60 showcase video and run Bloodshot QA gate
+	mkdir -p build/media
+	cd "$(BLOODSHOT_DIR)" && ./scripts/bloodshot render "$(MEDIA_SLUG)" "$(CURDIR)/build/media/showcase.mp4" --preset print
+	cd "$(BLOODSHOT_DIR)" && ./scripts/bloodshot qa "$(CURDIR)/build/media/showcase.mp4"
+
+media-clean: ## Remove staged film from Bloodshot studies workspace
+	rm -rf "$(BLOODSHOT_DIR)/src/examples/studies/$(MEDIA_SLUG)"
