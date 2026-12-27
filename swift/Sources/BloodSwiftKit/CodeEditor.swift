@@ -450,7 +450,8 @@ struct BSKCodeEditorView: NSViewRepresentable {
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isEditable = true
         tv.isSelectable = true
-        tv.isRichText = false
+        tv.isRichText = true
+        tv.importsGraphics = false
         tv.allowsUndo = true
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
