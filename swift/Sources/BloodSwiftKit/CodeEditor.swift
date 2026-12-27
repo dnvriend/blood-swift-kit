@@ -344,6 +344,8 @@ struct BSKCodeEditorView: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: BSKCodeEditorView
+        var textStorage: NSTextStorage?
+        var layoutManager: BSKCodeLayoutManager?
         weak var textView: BSKCodeTextView?
         weak var rulerView: BSKLineNumberRulerView?
         var isApplyingFromModel = false
@@ -387,6 +389,8 @@ struct BSKCodeEditorView: NSViewRepresentable {
         let storage = NSTextStorage()
         let lm = BSKCodeLayoutManager()
         storage.addLayoutManager(lm)
+        context.coordinator.textStorage = storage
+        context.coordinator.layoutManager = lm
         let tc = NSTextContainer(size: NSSize(width: 800, height: CGFloat.greatestFiniteMagnitude))
         tc.widthTracksTextView = true
         lm.addTextContainer(tc)
