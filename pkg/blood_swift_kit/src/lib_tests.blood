@@ -1,0 +1,61 @@
+namespace blood_swift_kit
+
+test "runtime version matches 0.1.0 over cdecl" {
+    provide { Bridge } {
+        assert runtime_version() == 0x000100u32
+    }
+}
+
+test "event envelope json round-trip" {
+    let ev = EventEnvelope { action: "click", value: "btn_save", number: 7 }
+    let encoded = std.json.encode(ev)
+    let decoded = try { std.json.decode<EventEnvelope>(encoded)? } catch { std.json.Bad { .. } => EventEnvelope { action: "" } }
+    assert decoded == ev
+}
+
+test "emit and read event directly through Swift cdecl without opening a window" {
+    provide { Bridge } {
+        let ev = EventEnvelope { action: "ping", value: "blood", number: 42 }
+        Bridge.emit_event(std.bytes.of_str(std.json.encode(ev)))
+        let got = next_event()
+        match got {
+            .Some(e) => {
+                assert e.action == "ping"
+                assert e.value == "blood"
+                assert e.number == 42
+            },
+            .None => assert false,
+        }
+    }
+}
+
+test "codegen emits matching Swift and Blood structs" {
+    let schema = BridgeSchema {
+        module_name: "counter_app",
+        bootstrap_symbol: "counter_register_views",
+        state_type: "CounterState",
+        records: [
+            RecordDef {
+                name: "CounterState",
+                fields: [
+                    FieldDef { name: "title", kind: "str" },
+                    FieldDef { name: "count", kind: "i64" },
+                    FieldDef { name: "tags", kind: "list<str>" },
+                ],
+            },
+        ],
+    }
+    let swift_code = emit_swift(schema)
+    assert swift_code.contains("public struct CounterState: Codable, Sendable, Equatable")
+    assert swift_code.contains("public var title: String")
+    assert swift_code.contains("public var count: Int64")
+    assert swift_code.contains("public var tags: [String]")
+    assert swift_code.contains("counter_register_views")
+
+    let blood_code = emit_blood(schema)
+    assert blood_code.contains("namespace counter_app")
+    assert blood_code.contains("pub struct CounterState")
+    assert blood_code.contains("pub title: str")
+    assert blood_code.contains("pub count: i64")
+    assert blood_code.contains("pub tags: Vec<str>")
+}

@@ -1,0 +1,65 @@
+namespace blood_swift_kit_cli
+
+pub fn dispatch(args: [str]) -> str needs { std.sys.Fs, blood_swift_kit.Bridge } {
+    if args.len() == 0 {
+        return "bsk ${blood_swift_kit.kit_version()} — BloodSwiftKit CLI (use --help)"
+    }
+    let cmd = args[0]
+    if cmd == "--version" || cmd == "-V" || cmd == "version" {
+        return "bsk ${blood_swift_kit.kit_version()}"
+    }
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        return "Usage: bsk [--version | runtime | gen-swift <schema.json> | gen-blood <schema.json> | sample-schema]"
+    }
+    if cmd == "runtime" {
+        let v = blood_swift_kit.runtime_version()
+        return "BloodSwiftKit runtime cdecl ABI: 0x${std.text.show(v)}"
+    }
+    if cmd == "sample-schema" {
+        let sample = blood_swift_kit.BridgeSchema {
+            module_name: "my_app_gui",
+            bootstrap_symbol: "my_app_register_views",
+            state_type: "AppViewState",
+            records: [
+                blood_swift_kit.RecordDef {
+                    name: "AppViewState",
+                    fields: [
+                        blood_swift_kit.FieldDef { name: "title", kind: "str" },
+                        blood_swift_kit.FieldDef { name: "count", kind: "i64" },
+                    ],
+                },
+            ],
+        }
+        return std.json.encode(sample)
+    }
+    if cmd == "gen-swift" || cmd == "gen-blood" {
+        if args.len() < 2 {
+            return "error: missing <schema.json> path"
+        }
+        let path = args[1].clone()
+        let raw = try {
+            std.sys.Fs.read_text(path)?
+        } catch {
+            std.sys.IoError { .. } => return "error: could not read ${path}",
+            std.Malformed { .. } => return "error: invalid UTF-8 in ${path}",
+        }
+        let schema = try {
+            std.json.decode<blood_swift_kit.BridgeSchema>(raw)?
+        } catch {
+            std.json.Bad { .. } => return "error: invalid BloodSwiftKit schema JSON in ${path}",
+        }
+        if cmd == "gen-swift" {
+            return blood_swift_kit.emit_swift(schema)
+        }
+        return blood_swift_kit.emit_blood(schema)
+    }
+    "unknown command: ${cmd} (use --help)"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, blood_swift_kit.Bridge } {
+        let out = dispatch(std.os.args())
+        std.sys.Stdio.write_out("${out}\n") ?? ()
+        0
+    }
+}

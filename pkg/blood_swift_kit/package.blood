@@ -1,0 +1,26 @@
+Package {
+    name: "blood_swift_kit"
+    version: "0.1.0"
+    src: "src"
+    caps: []
+    test_caps: []
+    ffi: Ffi {
+        symbols: [
+            "bsk_prepare",
+            "bsk_set_poll_ms",
+            "bsk_present",
+            "bsk_next_event",
+            "bsk_read_event",
+            "bsk_emit_event",
+            "bsk_close",
+            "bsk_is_open",
+            "bsk_version",
+        ]
+        macos: Link {
+            lib_dirs: ["build"]
+            libs: ["BloodSwiftKit"]
+            ld_flags: ["-L/usr/lib/swift"]
+            frameworks: ["AppKit", "Foundation", "SwiftUI"]
+        }
+    }
+}
