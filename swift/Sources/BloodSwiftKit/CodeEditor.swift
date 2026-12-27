@@ -387,11 +387,13 @@ struct BSKCodeEditorView: NSViewRepresentable {
         let storage = NSTextStorage()
         let lm = BSKCodeLayoutManager()
         storage.addLayoutManager(lm)
-        let tc = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
-        tc.widthTracksTextView = false
+        let tc = NSTextContainer(size: NSSize(width: 800, height: CGFloat.greatestFiniteMagnitude))
+        tc.widthTracksTextView = true
         lm.addTextContainer(tc)
 
-        let tv = BSKCodeTextView(frame: .zero, textContainer: tc)
+        let tv = BSKCodeTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), textContainer: tc)
+        tv.minSize = NSSize(width: 0, height: 0)
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isEditable = true
         tv.isSelectable = true
         tv.isRichText = false
@@ -402,10 +404,11 @@ struct BSKCodeEditorView: NSViewRepresentable {
         tv.isAutomaticSpellingCorrectionEnabled = false
         tv.isContinuousSpellCheckingEnabled = false
         tv.usesFindBar = true
-        tv.isHorizontallyResizable = true
+        tv.isHorizontallyResizable = false
         tv.isVerticallyResizable = true
         tv.autoresizingMask = [.width]
         tv.textContainerInset = NSSize(width: 8, height: 8)
+        tv.drawsBackground = true
         tv.backgroundColor = .textBackgroundColor
         tv.insertionPointColor = .controlAccentColor
         tv.delegate = context.coordinator
