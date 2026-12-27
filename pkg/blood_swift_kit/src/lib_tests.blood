@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.8.1 over cdecl" {
+test "runtime version matches 0.9.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000801u32
+        assert runtime_version() == 0x000900u32
         assert !capture_screenshot("")
     }
 }
@@ -168,4 +168,14 @@ test "declarative ui window with native macOS menus and v0.3 widgets encodes cle
     assert json.contains("destructive_button")
     assert json.contains("secure_field")
     assert json.contains("chart")
+}
+
+
+test "code_editor_ide serializes diagnostics, completions, and jump-to-line cursor" {
+    let diag = Diagnostic { line: 4, col: 5, end_col: 12, severity: "error", message: "type_mismatch" }
+    let ed = code_editor_ide("namespace demo\n", "4", 4, 4, [diag], ["pub fn", "std.json"], "code_edit")
+    let json = std.json.encode(ed)
+    assert json.contains("type_mismatch")
+    assert json.contains("std.json")
+    assert ed.x == 4.0
 }

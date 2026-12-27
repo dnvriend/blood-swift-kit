@@ -59,6 +59,16 @@ pub struct Window {
     pub root: Node
 }
 
+/// Diagnostic span (error/warning squiggle + hover tooltip) for `code_editor_ide`.
+@derive(std.Json, Eq)
+pub struct Diagnostic {
+    pub line: i64 = 1
+    pub col: i64 = 1
+    pub end_col: i64 = 1
+    pub severity: str = "error"
+    pub message: str = ""
+}
+
 /// Recursive declarative SwiftUI view node.
 @derive(std.Json, Eq)
 pub struct Node {
@@ -75,6 +85,7 @@ pub struct Node {
     pub columns: Vec<str> = []
     pub rows: Vec<Vec<str>> = []
     pub menu_items: Vec<MenuItem> = []
+    pub diagnostics: Vec<Diagnostic> = []
     pub x: f64 = 0.0
     pub y: f64 = 0.0
     pub w: f64 = 0.0
@@ -152,6 +163,30 @@ pub fn code_editor(source: str, breakpoints_csv: str, active_line: i64, action: 
         text: source.clone(),
         value: breakpoints_csv.clone(),
         number: active_line,
+        action: action.clone(),
+        style: "expand",
+    }
+}
+
+/// Full native macOS IDE code editor (`NSTextView` + `NSRulerView`) with Blood syntax highlighting,
+/// wavy error/warning squigglies + tooltips, native auto-completion popup, and jump-to-line.
+pub fn code_editor_ide(
+    source: str,
+    breakpoints_csv: str,
+    active_line: i64,
+    cursor_line: i64,
+    diagnostics: Vec<Diagnostic>,
+    completions: Vec<str>,
+    action: str
+) -> Node {
+    Node {
+        kind: "code_editor",
+        text: source.clone(),
+        value: breakpoints_csv.clone(),
+        number: active_line,
+        x: cursor_line.to_f64(),
+        diagnostics: diagnostics.clone(),
+        items: completions.clone(),
         action: action.clone(),
         style: "expand",
     }

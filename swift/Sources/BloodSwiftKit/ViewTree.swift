@@ -148,6 +148,23 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     }
 }
 
+/// Diagnostic span (error/warning squiggle + hover tooltip) for `code_editor`.
+public struct BSKDiagnostic: Codable, Sendable, Equatable {
+    public var line: Int64
+    public var col: Int64
+    public var end_col: Int64
+    public var severity: String
+    public var message: String
+
+    public init(line: Int64 = 1, col: Int64 = 1, end_col: Int64 = 1, severity: String = "error", message: String = "") {
+        self.line = line
+        self.col = col
+        self.end_col = end_col
+        self.severity = severity
+        self.message = message
+    }
+}
+
 /// Declarative UI node rendered directly into native SwiftUI controls and layouts.
 public struct BSKNode: Codable, Sendable, Equatable {
     public var kind: String
@@ -163,6 +180,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
     public var columns: [String]
     public var rows: [[String]]
     public var menu_items: [BSKMenuItem]
+    public var diagnostics: [BSKDiagnostic]
     public var x: Double
     public var y: Double
     public var w: Double
@@ -192,6 +210,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         columns: [String] = [],
         rows: [[String]] = [],
         menu_items: [BSKMenuItem] = [],
+        diagnostics: [BSKDiagnostic] = [],
         x: Double = 0,
         y: Double = 0,
         w: Double = 0,
@@ -220,6 +239,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.columns = columns
         self.rows = rows
         self.menu_items = menu_items
+        self.diagnostics = diagnostics
         self.x = x
         self.y = y
         self.w = w
@@ -238,7 +258,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case kind, id, label, text, value, action, number, flag, selected
-        case items, columns, rows, menu_items, x, y, w, h, spacing, padding, style
+        case items, columns, rows, menu_items, diagnostics, x, y, w, h, spacing, padding, style
         case bg, fg, border, radius, tooltip, disabled, children
     }
 
@@ -257,6 +277,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.columns = try c.decodeIfPresent([String].self, forKey: .columns) ?? []
         self.rows = try c.decodeIfPresent([[String]].self, forKey: .rows) ?? []
         self.menu_items = try c.decodeIfPresent([BSKMenuItem].self, forKey: .menu_items) ?? []
+        self.diagnostics = try c.decodeIfPresent([BSKDiagnostic].self, forKey: .diagnostics) ?? []
         self.x = try c.decodeIfPresent(Double.self, forKey: .x) ?? 0
         self.y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
         self.w = try c.decodeIfPresent(Double.self, forKey: .w) ?? 0

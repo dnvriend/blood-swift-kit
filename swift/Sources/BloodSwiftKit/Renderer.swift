@@ -822,6 +822,9 @@ private struct BSKCanvasItemView: View {
                     )
                 )
                 .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    store.send("canvas_dblclick", value: childId, number: child.number)
+                }
                 .onTapGesture {
                     store.send(selectAction, value: childId, number: child.number)
                 }
