@@ -378,6 +378,22 @@ enum BSKBloodHighlighter {
     }
 }
 
+/// `NSScrollView` subclass that keeps the embedded `NSTextView` sized to `contentSize` inside SwiftUI `NSViewRepresentable`.
+final class BSKCodeScrollView: NSScrollView {
+    override func layout() {
+        super.layout()
+        if let tv = documentView as? NSTextView {
+            let w = max(200, contentSize.width)
+            let h = max(200, contentSize.height)
+            if abs(tv.frame.width - w) > 1 || tv.frame.height < h {
+                tv.frame = NSRect(x: 0, y: 0, width: w, height: max(tv.frame.height, h))
+                tv.textContainer?.containerSize = NSSize(width: w, height: CGFloat.greatestFiniteMagnitude)
+                tv.needsDisplay = true
+            }
+        }
+    }
+}
+
 /// Native macOS IDE Code Editor (`NSScrollView` + `NSTextView` + `NSRulerView`) wrapped for SwiftUI.
 struct BSKCodeEditorView: NSViewRepresentable {
     let node: BSKNode
@@ -420,7 +436,7 @@ struct BSKCodeEditorView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = BSKCodeScrollView()
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -517,6 +533,16 @@ struct BSKCodeEditorView: NSViewRepresentable {
             BSKBloodHighlighter.apply(to: storage, diagnostics: node.diagnostics)
         }
         context.coordinator.isApplyingFromModel = false
+
+        let w = max(scrollView.contentSize.width, 600)
+        let h = max(scrollView.contentSize.height, 400)
+        tv.textContainer?.containerSize = NSSize(width: w, height: CGFloat.greatestFiniteMagnitude)
+        if let tc = tv.textContainer {
+            tv.layoutManager?.ensureLayout(for: tc)
+            let used = tv.layoutManager?.usedRect(for: tc).height ?? h
+            tv.frame = NSRect(x: 0, y: 0, width: w, height: max(h, used + 32))
+        }
+        tv.needsDisplay = true
 
         let targetLine = Int(node.x)
         if targetLine > 0 && targetLine != context.coordinator.lastCursorLine {
