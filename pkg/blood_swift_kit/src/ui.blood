@@ -1,0 +1,155 @@
+namespace blood_swift_kit
+
+/// Top-level native macOS window tree rendered by BloodSwiftKit's SwiftUI engine.
+/// Blood apps use this with zero `.swift` and zero `.m` files.
+@derive(std.Json, Eq)
+pub struct Window {
+    pub app_name: str = "Blood App"
+    pub title: str = "Blood App"
+    pub width: f64 = 1120.0
+    pub height: f64 = 720.0
+    pub min_width: f64 = 640.0
+    pub min_height: f64 = 420.0
+    pub root: Node
+}
+
+/// Recursive declarative SwiftUI view node.
+@derive(std.Json, Eq)
+pub struct Node {
+    pub kind: str
+    pub id: str = ""
+    pub label: str = ""
+    pub text: str = ""
+    pub value: str = ""
+    pub action: str = ""
+    pub number: i64 = 0
+    pub flag: bool = false
+    pub selected: str = ""
+    pub items: Vec<str> = []
+    pub columns: Vec<str> = []
+    pub rows: Vec<Vec<str>> = []
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+    pub spacing: f64 = 8.0
+    pub padding: f64 = 0.0
+    pub style: str = ""
+    pub children: Vec<Node> = []
+}
+
+/// Render a declarative `Window` tree directly to a native macOS SwiftUI window.
+pub fn render(win: Window) -> () needs { Bridge } {
+    Bridge.render_tree(std.bytes.of_str(std.json.encode(win)))
+}
+
+pub fn vstack(spacing: f64, padding: f64, children: Vec<Node>) -> Node {
+    Node { kind: "vstack", spacing: spacing, padding: padding, children: children.clone() }
+}
+
+pub fn hstack(spacing: f64, padding: f64, children: Vec<Node>) -> Node {
+    Node { kind: "hstack", spacing: spacing, padding: padding, children: children.clone() }
+}
+
+pub fn toolbar(children: Vec<Node>) -> Node {
+    Node { kind: "toolbar", spacing: 10.0, children: children.clone() }
+}
+
+pub fn hsplit(children: Vec<Node>) -> Node {
+    Node { kind: "hsplit", style: "expand", children: children.clone() }
+}
+
+pub fn vsplit(children: Vec<Node>) -> Node {
+    Node { kind: "vsplit", style: "expand", children: children.clone() }
+}
+
+pub fn scroll(children: Vec<Node>) -> Node {
+    Node { kind: "scroll", style: "expand", children: children.clone() }
+}
+
+pub fn card(title: str, body_text: str, children: Vec<Node>) -> Node {
+    Node { kind: "card", label: title.clone(), text: body_text.clone(), padding: 4.0, children: children.clone() }
+}
+
+pub fn canvas(w: f64, h: f64, selected: str, action: str, children: Vec<Node>) -> Node {
+    Node { kind: "canvas", w: w, h: h, selected: selected.clone(), action: action.clone(), style: "expand", children: children.clone() }
+}
+
+pub fn spacer() -> Node {
+    Node { kind: "spacer" }
+}
+
+pub fn divider() -> Node {
+    Node { kind: "divider" }
+}
+
+pub fn heading(label: str) -> Node {
+    Node { kind: "heading", label: label.clone() }
+}
+
+pub fn caption(label: str) -> Node {
+    Node { kind: "caption", label: label.clone() }
+}
+
+pub fn text(label: str, style: str) -> Node {
+    Node { kind: "text", label: label.clone(), style: style.clone() }
+}
+
+pub fn badge(label: str) -> Node {
+    Node { kind: "badge", label: label.clone() }
+}
+
+pub fn button(label: str, action: str, value: str) -> Node {
+    Node { kind: "button", label: label.clone(), action: action.clone(), value: value.clone() }
+}
+
+pub fn primary_button(label: str, action: str, value: str) -> Node {
+    Node { kind: "primary_button", label: label.clone(), action: action.clone(), value: value.clone() }
+}
+
+pub fn text_field(label: str, current: str, action: str) -> Node {
+    Node { kind: "text_field", label: label.clone(), text: current.clone(), action: action.clone() }
+}
+
+pub fn search_field(placeholder: str, current: str, action: str) -> Node {
+    Node { kind: "search_field", label: placeholder.clone(), text: current.clone(), action: action.clone() }
+}
+
+pub fn text_editor(current: str, action: str) -> Node {
+    Node { kind: "text_editor", text: current.clone(), action: action.clone(), style: "expand" }
+}
+
+pub fn segmented(label: str, items: Vec<str>, selected_index: i64, action: str) -> Node {
+    Node { kind: "segmented", label: label.clone(), items: items.clone(), number: selected_index, action: action.clone() }
+}
+
+pub fn list(items: Vec<str>, selected: str, action: str) -> Node {
+    Node { kind: "list", items: items.clone(), selected: selected.clone(), action: action.clone(), style: "expand" }
+}
+
+pub fn table(columns: Vec<str>, rows: Vec<Vec<str>>, selected: str, action: str) -> Node {
+    Node { kind: "table", columns: columns.clone(), rows: rows.clone(), selected: selected.clone(), action: action.clone(), style: "expand" }
+}
+
+pub fn with_frame(node: Node, w: f64, h: f64) -> Node {
+    let out = node.clone()
+    out.w = w
+    out.h = h
+    out
+}
+
+pub fn with_style(node: Node, style: str) -> Node {
+    let out = node.clone()
+    out.style = style.clone()
+    out
+}
+
+pub fn placed(node: Node, id: str, x: f64, y: f64, w: f64, h: f64) -> Node {
+    let out = node.clone()
+    out.id = id.clone()
+    out.x = x
+    out.y = y
+    out.w = w
+    out.h = h
+    out
+}

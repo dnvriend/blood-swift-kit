@@ -18,16 +18,6 @@ pub fn set_poll_ms(ms: u64) -> () needs { Bridge } {
     Bridge.set_poll_ms(ms)
 }
 
-/// Push raw UTF-8/JSON or binary bytes to the registered Swift `BSKAppHandler`.
-pub fn present_bytes(payload: [u8]) -> () needs { Bridge } {
-    Bridge.present(payload)
-}
-
-/// Push a JSON-encoded string snapshot to the registered Swift `BSKAppHandler`.
-pub fn present_json(json: str) -> () needs { Bridge } {
-    present_bytes(std.bytes.of_str(json))
-}
-
 /// Block on the macOS runloop until the next event arrives or the window closes.
 /// Returns `.None` when the window has closed.
 pub fn next_event_bytes() -> Option<std.bytes.Bytes> needs { Bridge } {
@@ -77,5 +67,5 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.1.0"
+    "0.2.0"
 }

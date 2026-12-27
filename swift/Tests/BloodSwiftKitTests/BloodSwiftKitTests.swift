@@ -4,9 +4,25 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.1.0")
+    @Test("Version returns packed 0.2.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000100)
+        #expect(bsk_version() == 0x000200)
+    }
+
+    @Test("BSKWindow decodes declarative SwiftUI tree from Blood JSON")
+    func viewTreeDecode() throws {
+        let tree = BSKWindow(
+            app_name: "Demo",
+            title: "Counter",
+            root: BSKNode(kind: "vstack", spacing: 12, padding: 16, children: [
+                BSKNode(kind: "heading", label: "Hello Blood"),
+                BSKNode(kind: "button", label: "+1", action: "inc"),
+            ])
+        )
+        let data = BSKWire.encode(tree)
+        let decoded = try BSKWire.decode(BSKWindow.self, from: data)
+        #expect(decoded == tree)
+        #expect(decoded.root.children.count == 2)
     }
 
     @Test("Event queue round-trips encoded events in FIFO order")

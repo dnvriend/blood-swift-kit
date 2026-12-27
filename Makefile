@@ -1,4 +1,4 @@
-# BloodSwiftKit — Zero-ObjC Swift/SwiftUI interop library & codegen for Blood 0.0.25
+# BloodSwiftKit — Zero-Swift, Zero-ObjC native SwiftUI engine for Blood 0.0.25
 export PATH := $(HOME)/.blood/bin:$(HOME)/.local/bin:$(PATH)
 
 APP_NAME     := BloodSwiftKit Demo
@@ -9,20 +9,16 @@ BLOOD_VER    := 0.0.25
 PREFIX_BIN   ?= $(HOME)/.local/bin
 SWIFT_TARGET := $(shell uname -m)-apple-macosx15.0
 
-SWIFT_LIB_DIR  := pkg/blood_swift_kit/build
+SWIFT_LIB_DIR  := pkg/blood_swift_kit/lib
 SWIFT_LIB      := $(SWIFT_LIB_DIR)/libBloodSwiftKit.a
 SWIFT_MOD      := $(SWIFT_LIB_DIR)/BloodSwiftKit.swiftmodule
 SWIFT_LIB_SRC  := $(wildcard swift/Sources/BloodSwiftKit/*.swift)
 
-DEMO_SWIFT_DIR := apps/demo/build
-DEMO_SWIFT_LIB := $(DEMO_SWIFT_DIR)/libBSKDemoViews.a
-DEMO_SWIFT_SRC := $(wildcard apps/demo/src/ffi/*.swift)
-
 .DEFAULT_GOAL := help
 
-.PHONY: help pipeline doctor swift-lib swift-test demo-swift lock check lint quality test sanitize build dist dist-verify install uninstall reinstall security ai-map run-cli run-demo clean
+.PHONY: help pipeline doctor swift-lib swift-test lock check lint quality test sanitize build dist dist-verify install uninstall reinstall security ai-map run-cli run-demo clean
 
-pipeline: pipeline-banner-doctor doctor pipeline-banner-swift-lib swift-lib pipeline-banner-swift-test swift-test pipeline-banner-demo-swift demo-swift pipeline-banner-lock lock pipeline-banner-check check pipeline-banner-lint lint pipeline-banner-quality quality pipeline-banner-test test pipeline-banner-build build pipeline-banner-dist dist pipeline-banner-dist-verify dist-verify pipeline-banner-security security ## PRIMARY ENTRY POINT: doctor -> swift-lib -> swift-test -> demo-swift -> lock -> check -> lint -> quality -> test -> build -> dist -> dist-verify -> security (fail-fast)
+pipeline: pipeline-banner-doctor doctor pipeline-banner-swift-lib swift-lib pipeline-banner-swift-test swift-test pipeline-banner-lock lock pipeline-banner-check check pipeline-banner-lint lint pipeline-banner-quality quality pipeline-banner-test test pipeline-banner-build build pipeline-banner-dist dist pipeline-banner-dist-verify dist-verify pipeline-banner-security security ## PRIMARY ENTRY POINT: doctor -> swift-lib -> swift-test -> lock -> check -> lint -> quality -> test -> build -> dist -> dist-verify -> security (fail-fast)
 
 .NOTPARALLEL: pipeline
 
@@ -44,7 +40,7 @@ doctor: ## Verify Blood, Swift, clang, codesign, and bandage
 	@swiftc --version | head -n 1
 	@bandage --version
 
-swift-lib: $(SWIFT_LIB) ## Compile BloodSwiftKit Swift runtime static archive + .swiftmodule
+swift-lib: $(SWIFT_LIB) ## Compile BloodSwiftKit SwiftUI engine static archive + .swiftmodule
 
 $(SWIFT_LIB): $(SWIFT_LIB_SRC) Makefile
 	@mkdir -p $(SWIFT_LIB_DIR)
@@ -56,16 +52,7 @@ $(SWIFT_LIB): $(SWIFT_LIB_SRC) Makefile
 swift-test: ## Run SwiftPM unit tests for BloodSwiftKit
 	cd swift && swift test
 
-demo-swift: $(DEMO_SWIFT_LIB) ## Compile demo SwiftUI views against BloodSwiftKit.swiftmodule
-
-$(DEMO_SWIFT_LIB): $(DEMO_SWIFT_SRC) $(SWIFT_LIB) Makefile
-	@mkdir -p $(DEMO_SWIFT_DIR)
-	xcrun swiftc -parse-as-library -target $(SWIFT_TARGET) -O -emit-library -static \
-		-module-name BSKDemoViews \
-		-I $(SWIFT_LIB_DIR) \
-		$(DEMO_SWIFT_SRC) -o $@
-
-check lint quality test sanitize ai-map build run-demo: swift-lib demo-swift
+check lint quality test sanitize ai-map build run-demo: swift-lib
 
 lock: ## Fetch and lock Blood package dependencies when needed
 	@if [ ! -f package.lock ]; then blood pkg lock; fi
@@ -79,13 +66,13 @@ lint: ## Soundness, style, and dead-code lints
 quality: ## Static architecture, dead-code, unused-dep, duplication & complexity gate (bandage)
 	bandage
 
-test: ## Run all Blood unit & mock-bridge tests with underflow/overflow guards
+test: ## Run all Blood unit & cdecl bridge tests with underflow/overflow guards
 	blood test --guard
 
 sanitize: ## Run tests under AddressSanitizer
 	blood test --asan
 
-build: ## Compile release bsk CLI and BloodSwiftKit Demo GUI
+build: ## Compile release bsk CLI and zero-Swift BloodSwiftKit Demo GUI
 	@mkdir -p dist
 	blood build $(PKG_PREFIX)_cli.main --release --opt 2 --lto thin -o dist/$(CLI_BIN)
 ifeq ($(INCLUDE_GUI),yes)
@@ -120,8 +107,8 @@ ai-map: ## Single-call structural map + JSON diagnostics for AI agents
 run-cli: ## Run bsk CLI in dev mode
 	blood run $(PKG_PREFIX)_cli.main -- --version
 
-run-demo: ## Launch native macOS SwiftUI demo app in dev mode
+run-demo: ## Launch native macOS SwiftUI demo app (100% Blood, zero Swift)
 	blood run $(PKG_PREFIX)_demo.main
 
 clean: ## Remove build artifacts and local Blood store cache
-	rm -rf dist build target .blood $(SWIFT_LIB_DIR) $(DEMO_SWIFT_DIR) swift/.build
+	rm -rf dist build target .blood pkg/blood_swift_kit/build apps/demo/build swift/.build

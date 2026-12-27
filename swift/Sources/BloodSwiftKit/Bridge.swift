@@ -42,6 +42,22 @@ public func bsk_present(_ ptr: UnsafePointer<UInt8>?, _ len: Int) {
     }
 }
 
+/// Render a declarative `BSKWindow` JSON tree directly in native SwiftUI.
+/// Consuming Blood apps need ZERO `.swift` files and ZERO `.m` files.
+@_cdecl("bsk_render_tree")
+public func bsk_render_tree(_ ptr: UnsafePointer<UInt8>?, _ len: Int) {
+    autoreleasepool {
+        let data = copyBytes(ptr, len)
+        MainActor.assumeIsolated {
+            if BSKHost.shared.handler == nil {
+                let initial = (try? BSKWire.decode(BSKWindow.self, from: data)) ?? BSKWindow()
+                BSKHost.shared.register(BSKTreeHandler(initial: initial))
+            }
+            BSKHost.shared.present(data: data)
+        }
+    }
+}
+
 @_cdecl("bsk_next_event")
 public func bsk_next_event() -> UInt64 {
     autoreleasepool {
@@ -91,8 +107,8 @@ public func bsk_is_open() -> UInt8 {
 
 @_cdecl("bsk_version")
 public func bsk_version() -> UInt32 {
-    // 0.1.0 packed as (major << 16) | (minor << 8) | patch
-    return (0 << 16) | (1 << 8) | 0
+    // 0.2.0 packed as (major << 16) | (minor << 8) | patch
+    return (0 << 16) | (2 << 8) | 0
 }
 
 private func copyBytes(_ ptr: UnsafePointer<UInt8>?, _ len: Int) -> Data {

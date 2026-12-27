@@ -6,6 +6,7 @@ pub extern service Bridge {
     fn prepare(app_name: [u8], subdir: [u8]) -> () = "bsk_prepare"
     fn set_poll_ms(ms: u64) -> () = "bsk_set_poll_ms"
     fn present(payload: [u8]) -> () = "bsk_present"
+    fn render_tree(payload: [u8]) -> () = "bsk_render_tree"
     fn next_event() -> u64 = "bsk_next_event"
     fn read_event(mut buffer: [u8]) -> () = "bsk_read_event"
     fn emit_event(payload: [u8]) -> () = "bsk_emit_event"
