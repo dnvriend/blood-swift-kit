@@ -606,6 +606,9 @@ private struct BSKTextFieldView: View {
                     store.send(action, value: newValue, number: 0)
                 }
             }
+            .onSubmit {
+                store.send(action, value: draft, number: 1)
+            }
     }
 }
 
