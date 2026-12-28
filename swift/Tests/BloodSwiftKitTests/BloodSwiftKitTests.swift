@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.10.2")
+    @Test("Version returns packed 0.10.3")
     func versionCheck() {
-        #expect(bsk_version() == 0x000A02)
+        #expect(bsk_version() == 0x000A03)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")

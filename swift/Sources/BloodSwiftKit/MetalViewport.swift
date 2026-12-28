@@ -965,6 +965,7 @@ final class BSKMetalMTKView: MTKView {
     private var lastPoint: NSPoint = .zero
     private var draggingPickId: UInt32 = 0
     private var draggingPan: Bool = false
+    private var lastDragMods: UInt32 = 0
     private var lastDragEmitTime: CFTimeInterval = 0
     private var pendingOrbit = SIMD2<Float>(0, 0)
     private var pendingPan = SIMD2<Float>(0, 0)
@@ -1006,10 +1007,14 @@ final class BSKMetalMTKView: MTKView {
         let c = normalized(event)
         let mods = modBits(event)
         let alt = (mods & 2) != 0 ? 1 : 0
+        lastDragMods = mods
 
         if (mods & 1) != 0 {
             draggingPan = true
             draggingPickId = 0
+            pendingPan = .zero
+            pendingOrbit = .zero
+            lastDragEmitTime = CACurrentMediaTime()
             return
         }
 
@@ -1043,6 +1048,7 @@ final class BSKMetalMTKView: MTKView {
         lastPoint = cur
         let mods = modBits(event)
         let alt = (mods & 2) != 0 ? 1 : 0
+        lastDragMods = mods
         let now = CACurrentMediaTime()
 
         if draggingPickId >= 100 {
@@ -1057,14 +1063,14 @@ final class BSKMetalMTKView: MTKView {
                 lastDragEmitTime = now
                 onEmit?("\(actionPrefix):pick_drag", String(format: "%.4f,%.4f,%.0f,%.0f,%d", c.nx, c.ny, c.w, c.h, alt), Int64(draggingPickId))
             }
-        } else if draggingPan {
+        } else if draggingPan || (mods & 1) != 0 {
             bskRenderer?.pushFlatEvent(BSKMetalInputEvent(kind: BSKMetalInputEvent.kindPan, modifiers: mods, f0: dx, f1: dy))
             pendingPan += SIMD2<Float>(dx, dy)
             if now - lastDragEmitTime >= 0.012 {
                 lastDragEmitTime = now
                 let out = pendingPan
                 pendingPan = .zero
-                onEmit?("\(actionPrefix):pan", String(format: "%.2f,%.2f", out.x, out.y), 0)
+                onEmit?("\(actionPrefix):pan", String(format: "%.2f,%.2f", out.x, out.y), Int64(mods))
             }
         } else {
             bskRenderer?.pushFlatEvent(BSKMetalInputEvent(kind: BSKMetalInputEvent.kindOrbit, modifiers: mods, f0: dx, f1: dy))
@@ -1073,31 +1079,34 @@ final class BSKMetalMTKView: MTKView {
                 lastDragEmitTime = now
                 let out = pendingOrbit
                 pendingOrbit = .zero
-                onEmit?("\(actionPrefix):orbit", String(format: "%.2f,%.2f", out.x, out.y), 0)
+                onEmit?("\(actionPrefix):orbit", String(format: "%.2f,%.2f", out.x, out.y), Int64(mods))
             }
         }
     }
 
     override func mouseUp(with event: NSEvent) {
+        let mods = modBits(event) | lastDragMods
         if draggingPickId >= 100 {
             bskRenderer?.pushFlatEvent(BSKMetalInputEvent(kind: BSKMetalInputEvent.kindPickUp, pickId: draggingPickId))
             onEmit?("\(actionPrefix):pick_up", "", Int64(draggingPickId))
         } else if simd_length_squared(pendingOrbit) > 0.001 {
             let out = pendingOrbit
             pendingOrbit = .zero
-            onEmit?("\(actionPrefix):orbit", String(format: "%.2f,%.2f", out.x, out.y), 0)
+            onEmit?("\(actionPrefix):orbit", String(format: "%.2f,%.2f", out.x, out.y), Int64(mods))
         } else if simd_length_squared(pendingPan) > 0.001 {
             let out = pendingPan
             pendingPan = .zero
-            onEmit?("\(actionPrefix):pan", String(format: "%.2f,%.2f", out.x, out.y), 0)
+            onEmit?("\(actionPrefix):pan", String(format: "%.2f,%.2f", out.x, out.y), Int64(mods))
         }
         draggingPickId = 0
         draggingPan = false
+        lastDragMods = 0
     }
 
     override func rightMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         lastPoint = convert(event.locationInWindow, from: nil)
+        lastDragMods = modBits(event)
         pendingPan = .zero
         lastDragEmitTime = CACurrentMediaTime()
     }
@@ -1107,15 +1116,26 @@ final class BSKMetalMTKView: MTKView {
         let dx = Float(cur.x - lastPoint.x)
         let dy = Float(cur.y - lastPoint.y)
         lastPoint = cur
-        bskRenderer?.pushFlatEvent(BSKMetalInputEvent(kind: BSKMetalInputEvent.kindPan, f0: dx, f1: dy))
+        let mods = modBits(event)
+        lastDragMods = mods
+        bskRenderer?.pushFlatEvent(BSKMetalInputEvent(kind: BSKMetalInputEvent.kindPan, modifiers: mods, f0: dx, f1: dy))
         pendingPan += SIMD2<Float>(dx, dy)
         let now = CACurrentMediaTime()
         if now - lastDragEmitTime >= 0.012 {
             lastDragEmitTime = now
             let out = pendingPan
             pendingPan = .zero
-            onEmit?("\(actionPrefix):pan", String(format: "%.2f,%.2f", out.x, out.y), 0)
+            onEmit?("\(actionPrefix):pan", String(format: "%.2f,%.2f", out.x, out.y), Int64(mods))
         }
+    }
+
+    override func rightMouseUp(with event: NSEvent) {
+        if simd_length_squared(pendingPan) > 0.001 {
+            let out = pendingPan
+            pendingPan = .zero
+            onEmit?("\(actionPrefix):pan", String(format: "%.2f,%.2f", out.x, out.y), Int64(modBits(event) | lastDragMods))
+        }
+        lastDragMods = 0
     }
 
     override func otherMouseDown(with event: NSEvent) {
@@ -1126,12 +1146,20 @@ final class BSKMetalMTKView: MTKView {
         rightMouseDragged(with: event)
     }
 
+    override func otherMouseUp(with event: NSEvent) {
+        rightMouseUp(with: event)
+    }
+
     override func scrollWheel(with event: NSEvent) {
-        let delta = Float(event.scrollingDeltaY)
+        let mods = modBits(event)
+        let dy = Float(event.scrollingDeltaY)
+        let dx = Float(event.scrollingDeltaX)
+        // On macOS, Shift + vertical mouse wheel automatically rotates scrollingDeltaY into scrollingDeltaX.
+        let delta = ((mods & 1) != 0 && abs(dy) < 0.01) ? dx : dy
         if abs(delta) > 0.01 {
             let scaled = event.hasPreciseScrollingDeltas ? delta * 0.06 : delta * 0.65
-            bskRenderer?.pushFlatEvent(BSKMetalInputEvent(kind: BSKMetalInputEvent.kindZoom, f0: scaled))
-            onEmit?("\(actionPrefix):zoom", String(format: "%.3f", scaled), 0)
+            bskRenderer?.pushFlatEvent(BSKMetalInputEvent(kind: BSKMetalInputEvent.kindZoom, modifiers: mods, f0: scaled))
+            onEmit?("\(actionPrefix):zoom", String(format: "%.3f", scaled), Int64(mods))
         }
     }
 
