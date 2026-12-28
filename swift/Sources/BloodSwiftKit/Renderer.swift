@@ -118,8 +118,8 @@ struct BSKNodeView: View {
 
     private var emitAction: String { node.action.isEmpty ? node.id : node.action }
 
-    private var sizedWidth: CGFloat? { node.w > 0 ? CGFloat(node.w) : nil }
-    private var sizedHeight: CGFloat? { node.h > 0 ? CGFloat(node.h) : nil }
+    private var sizedWidth: CGFloat? { node.kind != "canvas" && node.w > 0 ? CGFloat(node.w) : nil }
+    private var sizedHeight: CGFloat? { node.kind != "canvas" && node.h > 0 ? CGFloat(node.h) : nil }
 
     var body: some View {
         let framed = content
@@ -130,8 +130,8 @@ struct BSKNodeView: View {
                 alignment: .topLeading
             )
             .frame(
-                maxWidth: node.style == "expand" && sizedWidth == nil ? .infinity : nil,
-                maxHeight: node.style == "expand" && sizedHeight == nil ? .infinity : nil,
+                maxWidth: (node.style == "expand" || node.kind == "canvas") && sizedWidth == nil ? .infinity : nil,
+                maxHeight: (node.style == "expand" || node.kind == "canvas") && sizedHeight == nil ? .infinity : nil,
                 alignment: .topLeading
             )
         let styled = applyChrome(framed)
