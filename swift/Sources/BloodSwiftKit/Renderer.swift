@@ -662,26 +662,28 @@ private struct BSKTableView: View {
                         let firstCell = row.first ?? ""
                         let rowId = Int64(firstCell) ?? Int64(r)
                         let isSelected = (!node.selected.isEmpty && firstCell == node.selected) || (rowId == node.number && node.number != 0)
-                        Button {
-                            store.send(action, value: row.first ?? "", number: rowId)
-                        } label: {
-                            HStack(spacing: 8) {
-                                ForEach(row.indices, id: \.self) { c in
-                                    Text(row[c])
-                                        .font(.system(.callout))
-                                        .lineLimit(1)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
+                        HStack(spacing: 8) {
+                            ForEach(row.indices, id: \.self) { c in
+                                Text(row[c])
+                                    .font(.system(.callout))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                isSelected
-                                    ? Color.accentColor.opacity(0.22)
-                                    : (r % 2 == 1 ? Color.primary.opacity(0.03) : Color.clear)
-                            )
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            isSelected
+                                ? Color.accentColor.opacity(0.22)
+                                : (r % 2 == 1 ? Color.primary.opacity(0.03) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            store.send("\(action):dblclick", value: firstCell, number: rowId)
+                        }
+                        .onTapGesture(count: 1) {
+                            store.send(action, value: firstCell, number: rowId)
+                        }
                         Divider()
                     }
                 }
