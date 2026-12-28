@@ -213,13 +213,36 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps: true)
         registerLiveApp(appName: config.appName, title: win.title, size: win.frame.size)
+        emitContentSize(win)
+    }
+
+    private func emitContentSize(_ win: NSWindow) {
+        let size = win.contentLayoutRect.size
+        let w = Int(size.width.rounded())
+        let h = Int(size.height.rounded())
+        let isFull: Int64 = win.styleMask.contains(.fullScreen) ? 1 : 0
+        if w > 0 && h > 0 {
+            queue.pushEvent(BSKEvent(action: "window_resize", value: "\(w):\(h)", number: isFull))
+        }
     }
 
     public func windowDidResize(_ notification: Notification) {
         guard let win = window, !updating else { return }
-        let w = Int(win.frame.size.width.rounded())
-        let h = Int(win.frame.size.height.rounded())
-        emit("window_resize", value: "\(w):\(h)", number: 0)
+        let size = win.contentLayoutRect.size
+        let w = Int(size.width.rounded())
+        let h = Int(size.height.rounded())
+        let isFull: Int64 = win.styleMask.contains(.fullScreen) ? 1 : 0
+        emit("window_resize", value: "\(w):\(h)", number: isFull)
+    }
+
+    public func windowDidEnterFullScreen(_ notification: Notification) {
+        guard let win = window else { return }
+        emitContentSize(win)
+    }
+
+    public func windowDidExitFullScreen(_ notification: Notification) {
+        guard let win = window else { return }
+        emitContentSize(win)
     }
 
     public func present(data: Data) {

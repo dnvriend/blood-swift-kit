@@ -125,8 +125,12 @@ public func bsk_open_file(
             panel.canChooseFiles = true
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
-            if !ext.isEmpty, let ut = UTType(filenameExtension: ext) {
-                panel.allowedContentTypes = [ut]
+            if !ext.isEmpty {
+                let parts = ext.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                let types = parts.compactMap { UTType(filenameExtension: $0) }
+                if !types.isEmpty {
+                    panel.allowedContentTypes = types
+                }
             }
             guard panel.runModal() == .OK, let path = panel.url?.path else {
                 BSKHost.shared.lastResultData = Data()
