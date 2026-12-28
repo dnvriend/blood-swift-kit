@@ -1,5 +1,65 @@
 namespace blood_swift_kit
 
+/// Flat C-ABI camera state (48 bytes) for retained `metal_viewport`.
+@repr(C) @derive(Copy)
+pub struct MetalCamera {
+    pub eye_x: f32, pub eye_y: f32, pub eye_z: f32, pub fov_deg: f32
+    pub target_x: f32, pub target_y: f32, pub target_z: f32, pub near_z: f32
+    pub up_x: f32, pub up_y: f32, pub up_z: f32, pub far_z: f32
+}
+
+/// Flat C-ABI mesh instance command (96 bytes) for retained `metal_viewport`.
+/// Column-major 4x4 model matrix, RGBA tint, mesh handle, GPU pick ID, flags (bit0=selected, bit1=unlit).
+@repr(C)
+pub struct MetalInstance {
+    pub m00: f32, pub m10: f32, pub m20: f32, pub m30: f32
+    pub m01: f32, pub m11: f32, pub m21: f32, pub m31: f32
+    pub m02: f32, pub m12: f32, pub m22: f32, pub m32: f32
+    pub m03: f32, pub m13: f32, pub m23: f32, pub m33: f32
+    pub tint_r: f32, pub tint_g: f32, pub tint_b: f32, pub tint_a: f32
+    pub mesh_id: u32, pub pick_id: u32, pub flags: u32, pub pad: u32
+}
+
+/// Flat C-ABI 3D line vertex (32 bytes) for solid & dashed polylines.
+@repr(C) @derive(Copy)
+pub struct MetalLineVertex {
+    pub x: f32, pub y: f32, pub z: f32, pub dist: f32
+    pub r: f32, pub g: f32, pub b: f32, pub a: f32
+}
+
+/// Flat C-ABI offscreen render timing & draw stats (24 bytes).
+@repr(C) @derive(Copy)
+pub struct MetalFrameStats {
+    pub cpu_ms: f64
+    pub gpu_ms: f64
+    pub draw_calls: u32
+    pub tris_drawn: u32
+}
+
+/// Flat C-ABI viewport interaction event (32 bytes, zero JSON).
+@repr(C) @derive(Copy)
+pub struct MetalInputEvent {
+    pub kind: u32
+    pub pick_id: u32
+    pub modifiers: u32
+    pub pad: u32
+    pub f0: f32
+    pub f1: f32
+    pub f2: f32
+    pub f3: f32
+}
+
+/// Flat C-ABI raw `CAMetalLayer` surface event (40 bytes, zero JSON).
+@repr(C) @derive(Copy)
+pub struct MetalSurfaceEvent {
+    pub kind: u32
+    pub flags: u32
+    pub a: f64
+    pub b: f64
+    pub c: f64
+    pub d: f64
+}
+
 /// Low-level C-ABI bridge directly to Swift `@_cdecl("bsk_*")` functions in `libBloodSwiftKit.a`.
 /// Zero Objective-C middleman.
 pub extern service Bridge {
@@ -32,4 +92,43 @@ pub extern service Bridge {
     fn reveal_in_finder(path: [u8]) -> () = "bsk_reveal_in_finder"
     fn capture_screenshot(path: [u8]) -> u8 = "bsk_capture_screenshot"
     fn version() -> u32 = "bsk_version"
+
+    // Retained Metal 3 Viewport (`metal_viewport`) — flat zero-JSON C-ABI
+    fn metal_init(viewport_id: [u8]) -> u8 = "bsk_metal_init"
+    fn metal_device_name(mut buf: [u8]) -> u64 = "bsk_metal_device_name"
+    fn metal_upload_mesh(viewport_id: [u8], verts: [f32], indices: [u32]) -> u32 = "bsk_metal_upload_mesh"
+    fn metal_clear_meshes(viewport_id: [u8]) -> () = "bsk_metal_clear_meshes"
+    fn metal_set_camera(
+        viewport_id: [u8],
+        cam: MetalCamera,
+        wireframe: u8,
+        time_sec: f32,
+        selected_pick_id: u32,
+    ) -> () = "bsk_metal_set_camera"
+    fn metal_submit_instances(viewport_id: [u8], instances: [MetalInstance]) -> () = "bsk_metal_submit_instances"
+    fn metal_submit_lines(
+        viewport_id: [u8],
+        solid: [MetalLineVertex],
+        dashed: [MetalLineVertex],
+    ) -> () = "bsk_metal_submit_lines"
+    fn metal_render_offscreen(
+        viewport_id: [u8],
+        width: u32,
+        height: u32,
+        mut stats: MetalFrameStats,
+    ) -> u8 = "bsk_metal_render_offscreen"
+    fn metal_render_snapshot(
+        viewport_id: [u8],
+        path: [u8],
+        width: u32,
+        height: u32,
+    ) -> u8 = "bsk_metal_render_snapshot"
+    fn metal_poll_event(viewport_id: [u8], mut out_ev: MetalInputEvent) -> u8 = "bsk_metal_poll_event"
+
+    // Raw CAMetalLayer Surface (`metal_surface`) for pure-Blood `bgpu-metal` apps
+    fn surface_ns_view(surface_id: [u8]) -> u64 = "bsk_surface_ns_view"
+    fn surface_metal_layer(surface_id: [u8]) -> u64 = "bsk_surface_metal_layer"
+    fn surface_drawable_size(surface_id: [u8], mut out_w: u32, mut out_h: u32) -> u8 = "bsk_surface_drawable_size"
+    fn surface_set_tick(surface_id: [u8], fps: u32) -> () = "bsk_surface_set_tick"
+    fn surface_poll_event(surface_id: [u8], mut out_ev: MetalSurfaceEvent) -> u8 = "bsk_surface_poll_event"
 }

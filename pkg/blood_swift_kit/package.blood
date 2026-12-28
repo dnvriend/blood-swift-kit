@@ -1,6 +1,6 @@
 Package {
     name: "blood_swift_kit"
-    version: "0.9.9"
+    version: "0.10.0"
     src: "src"
     caps: []
     test_caps: []
@@ -35,12 +35,39 @@ Package {
             "bsk_reveal_in_finder",
             "bsk_capture_screenshot",
             "bsk_version",
+            "bsk_metal_init",
+            "bsk_metal_device_name",
+            "bsk_metal_upload_mesh",
+            "bsk_metal_clear_meshes",
+            "bsk_metal_set_camera",
+            "bsk_metal_submit_instances",
+            "bsk_metal_submit_lines",
+            "bsk_metal_render_offscreen",
+            "bsk_metal_render_snapshot",
+            "bsk_metal_poll_event",
+            "bsk_surface_ns_view",
+            "bsk_surface_metal_layer",
+            "bsk_surface_drawable_size",
+            "bsk_surface_set_tick",
+            "bsk_surface_poll_event",
         ]
         macos: Link {
             lib_dirs: ["lib"]
             libs: ["BloodSwiftKit"]
             ld_flags: ["-L/usr/lib/swift"]
-            frameworks: ["AppKit", "Foundation", "SwiftUI", "Charts", "UniformTypeIdentifiers", "UserNotifications"]
+            frameworks: [
+                "AppKit",
+                "Foundation",
+                "SwiftUI",
+                "Charts",
+                "Metal",
+                "MetalKit",
+                "QuartzCore",
+                "CoreGraphics",
+                "ImageIO",
+                "UniformTypeIdentifiers",
+                "UserNotifications",
+            ]
         }
     }
 }

@@ -437,7 +437,249 @@ struct BSKIconRowView: View {
     }
 }
 
-private struct BSKDrawCmd: Decodable {
+/// Native macOS cursor resolver for `BSKNode.cursor` hints.
+enum BSKCursors {
+    static func resolve(_ hint: String) -> NSCursor? {
+        switch hint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "", "arrow", "default": return nil
+        case "ibeam", "text": return .iBeam
+        case "crosshair", "cross": return .crosshair
+        case "hand", "pointer", "pointing_hand": return .pointingHand
+        case "resize_ew", "ew", "col_resize", "resize_leftright": return .resizeLeftRight
+        case "resize_ns", "ns", "row_resize", "resize_updown": return .resizeUpDown
+        case "open_hand", "grab": return .openHand
+        case "closed_hand", "grabbing": return .closedHand
+        default: return nil
+        }
+    }
+}
+
+/// View modifier applying `BSKNode.cursor` hover cursors on non-`draw_view` SwiftUI controls.
+struct BSKCursorHoverModifier: ViewModifier {
+    let hint: String
+    @State private var pushed = false
+
+    func body(content: Content) -> some View {
+        if let cursor = BSKCursors.resolve(hint) {
+            content
+                .onHover { inside in
+                    if inside && !pushed {
+                        cursor.push()
+                        pushed = true
+                    } else if !inside && pushed {
+                        NSCursor.pop()
+                        pushed = false
+                    }
+                }
+                .onDisappear {
+                    if pushed {
+                        NSCursor.pop()
+                        pushed = false
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// Input event encoding helpers for `BSKDrawView`.
+/// Backwards-compatible encoding:
+///   `phase = number % 10` (0=down, 1=drag, 2=up, 3=right-click, 4=double-click, 5=hover, 6=scroll, 7=pinch)
+///   `mods  = number / 10` (bit0=shift +10, bit1=cmd +20, bit2=opt +40, bit3=ctrl +80)
+enum BSKDrawInput {
+    static func modifierCode(_ flags: NSEvent.ModifierFlags) -> Int64 {
+        var code: Int64 = 0
+        if flags.contains(.shift)   { code += 10 }
+        if flags.contains(.command) { code += 20 }
+        if flags.contains(.option)  { code += 40 }
+        if flags.contains(.control) { code += 80 }
+        return code
+    }
+
+    static func encodeNumber(phase: Int64, modifiers: NSEvent.ModifierFlags) -> Int64 {
+        phase + modifierCode(modifiers)
+    }
+
+    static func formatPoint(_ pt: CGPoint) -> String {
+        "\(Int(pt.x.rounded())):\(Int(pt.y.rounded()))"
+    }
+
+    static func formatScroll(dx: CGFloat, dy: CGFloat, precise: Bool) -> (dx: Int, dy: Int, value: String) {
+        let scale: CGFloat = precise ? 1.0 : 12.0
+        let ix = Int((dx * scale).rounded())
+        let iy = Int((dy * scale).rounded())
+        return (ix, iy, "\(ix):\(iy)")
+    }
+
+    static func formatPinch(magnification: CGFloat, at pt: CGPoint) -> (deltaX1000: Int, value: String) {
+        let d = Int((magnification * 1000.0).rounded())
+        let x = Int(pt.x.rounded())
+        let y = Int(pt.y.rounded())
+        return (d, "\(d):\(x):\(y)")
+    }
+}
+
+/// Thread-safe bounded `CGImage` cache + 256-entry RGB palette LUTs for `"heatmap"` spectrogram tiles.
+final class BSKHeatmapCache: @unchecked Sendable {
+    static let shared = BSKHeatmapCache()
+
+    private struct RGB: Sendable {
+        let r: UInt8
+        let g: UInt8
+        let b: UInt8
+    }
+
+    private struct CacheKey: Hashable {
+        let cols: Int
+        let rows: Int
+        let palette: String
+        let cells: [Int]
+    }
+
+    private let lock = NSLock()
+    private var entries: [CacheKey: CGImage] = [:]
+    private var order: [CacheKey] = []
+    private let maxEntries = 24
+
+    private static let roseusLUT: [RGB] = buildLUT([
+        (0.00, 10,  11,  24),
+        (0.20, 30,  39,  122),
+        (0.42, 110, 37,  148),
+        (0.65, 200, 62,  125),
+        (0.85, 242, 140, 106),
+        (1.00, 254, 247, 230),
+    ])
+
+    private static let classicLUT: [RGB] = buildLUT([
+        (0.00, 13,  17,  26),
+        (0.20, 29,  78,  216),
+        (0.45, 6,   182, 212),
+        (0.70, 250, 204, 21),
+        (0.88, 239, 68,  68),
+        (1.00, 255, 255, 255),
+    ])
+
+    private static let grayscaleLUT: [RGB] = (0..<256).map { i in
+        let c = UInt8(i)
+        return RGB(r: c, g: c, b: c)
+    }
+
+    private static func buildLUT(_ stops: [(Double, Double, Double, Double)]) -> [RGB] {
+        var lut: [RGB] = []
+        lut.reserveCapacity(256)
+        for i in 0..<256 {
+            let t = Double(i) / 255.0
+            var lo = stops[0]
+            var hi = stops[stops.count - 1]
+            for s in 0..<(stops.count - 1) {
+                if t >= stops[s].0 && t <= stops[s + 1].0 {
+                    lo = stops[s]
+                    hi = stops[s + 1]
+                    break
+                }
+            }
+            let span = max(1e-9, hi.0 - lo.0)
+            let f = max(0.0, min(1.0, (t - lo.0) / span))
+            let r = UInt8(max(0, min(255, Int((lo.1 + (hi.1 - lo.1) * f).rounded()))))
+            let g = UInt8(max(0, min(255, Int((lo.2 + (hi.2 - lo.2) * f).rounded()))))
+            let b = UInt8(max(0, min(255, Int((lo.3 + (hi.3 - lo.3) * f).rounded()))))
+            lut.append(RGB(r: r, g: g, b: b))
+        }
+        return lut
+    }
+
+    private static func normalizePalette(_ palette: String) -> String {
+        switch palette.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "classic": return "classic"
+        case "grayscale", "greyscale", "gray": return "grayscale"
+        default: return "roseus"
+        }
+    }
+
+    private static func lutFor(_ normPalette: String) -> [RGB] {
+        switch normPalette {
+        case "classic": return classicLUT
+        case "grayscale": return grayscaleLUT
+        default: return roseusLUT
+        }
+    }
+
+    func paletteRGB(_ palette: String, intensity: Int) -> (UInt8, UInt8, UInt8) {
+        let lut = Self.lutFor(Self.normalizePalette(palette))
+        let idx = max(0, min(255, intensity))
+        let rgb = lut[idx]
+        return (rgb.r, rgb.g, rgb.b)
+    }
+
+    func image(cols: Int, rows: Int, cells: [Int], palette: String) -> CGImage? {
+        guard cols > 0, rows > 0, cols <= 8192, rows <= 8192 else { return nil }
+        let total = cols * rows
+        guard total <= 4_194_304 else { return nil }
+        let normPalette = Self.normalizePalette(palette)
+        let key = CacheKey(cols: cols, rows: rows, palette: normPalette, cells: cells)
+
+        lock.lock()
+        if let hit = entries[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
+        let lut = Self.lutFor(normPalette)
+        var rgba = [UInt8](repeating: 0, count: total * 4)
+        let cellCount = cells.count
+        for i in 0..<total {
+            let v = i < cellCount ? max(0, min(255, cells[i])) : 0
+            let rgb = lut[v]
+            let off = i * 4
+            rgba[off] = rgb.r
+            rgba[off + 1] = rgb.g
+            rgba[off + 2] = rgb.b
+            rgba[off + 3] = 255
+        }
+
+        let data = Data(rgba) as CFData
+        guard let provider = CGDataProvider(data: data) else { return nil }
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let cgImage = CGImage(
+            width: cols,
+            height: rows,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: cols * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        ) else {
+            return nil
+        }
+
+        lock.lock()
+        if entries[key] == nil {
+            if order.count >= maxEntries {
+                let oldest = order.removeFirst()
+                entries.removeValue(forKey: oldest)
+            }
+            order.append(key)
+            entries[key] = cgImage
+        }
+        lock.unlock()
+        return cgImage
+    }
+
+    func clear() {
+        lock.lock()
+        entries.removeAll()
+        order.removeAll()
+        lock.unlock()
+    }
+}
+
+struct BSKDrawCmd: Decodable {
     var op: String
     var x: Double?
     var y: Double?
@@ -447,7 +689,9 @@ private struct BSKDrawCmd: Decodable {
     var y2: Double?
     var r: Double?
     var color: String?
+    var color2: String?
     var stroke: Bool?
+    var closed: Bool?
     var line_width: Double?
     var text: String?
     var step: Double?
@@ -457,16 +701,250 @@ private struct BSKDrawCmd: Decodable {
     var align: String?
     var alpha: Double?
     var samples: [Double]?
+    var mins: [Double]?
+    var maxs: [Double]?
+    var rms: [Double]?
+    var points: [[Double]]?
+    var cols: Int?
+    var rows: Int?
+    var cells: [Int]?
+    var palette: String?
 }
 
-/// Tier-2 custom 2D vector widget rendered natively on SwiftUI Canvas from Blood JSON draw commands.
-/// Supports click (`number = 0`), drag (`number = 1`), release (`number = 2`), and Shift+click (`+10`).
+/// Transparent flipped `NSView` overlay providing full native macOS pointer, right-click, double-click,
+/// hover, scroll wheel, trackpad pinch/magnify, modifier keys, and cursor rects scoped to `BSKDrawView`.
+@MainActor
+final class BSKDrawEventNSView: NSView {
+    var action: String = ""
+    var cursorHint: String = ""
+    var trackHover: Bool = false
+    var hasContextMenu: Bool = false
+    var onEmit: ((String, String, Int64) -> Void)?
+
+    private var isDragging = false
+    private var lastDragPoint: CGPoint?
+    private var lastHoverPoint: CGPoint?
+    private var lastHoverTime: TimeInterval = 0
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if let cursor = BSKCursors.resolve(cursorHint) {
+            addCursorRect(bounds, cursor: cursor)
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = hoverTrackingArea {
+            removeTrackingArea(existing)
+            hoverTrackingArea = nil
+        }
+        guard trackHover && !action.isEmpty else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    private func emitPhase(_ phase: Int64, value: String, modifiers: NSEvent.ModifierFlags) {
+        guard !action.isEmpty else { return }
+        onEmit?(action, value, BSKDrawInput.encodeNumber(phase: phase, modifiers: modifiers))
+    }
+
+    func handleMouseDown(at pt: CGPoint, clickCount: Int, modifiers: NSEvent.ModifierFlags) {
+        isDragging = true
+        lastDragPoint = pt
+        let phase: Int64 = clickCount >= 2 ? 4 : 0
+        emitPhase(phase, value: BSKDrawInput.formatPoint(pt), modifiers: modifiers)
+    }
+
+    func handleMouseDragged(at pt: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        if !isDragging {
+            isDragging = true
+            lastDragPoint = pt
+            emitPhase(0, value: BSKDrawInput.formatPoint(pt), modifiers: modifiers)
+        } else if let prev = lastDragPoint {
+            let dx = pt.x - prev.x
+            let dy = pt.y - prev.y
+            if (dx * dx + dy * dy) >= 9.0 {
+                lastDragPoint = pt
+                emitPhase(1, value: BSKDrawInput.formatPoint(pt), modifiers: modifiers)
+            }
+        }
+    }
+
+    func handleMouseUp(at pt: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        let wasDragging = isDragging
+        isDragging = false
+        lastDragPoint = nil
+        if wasDragging {
+            emitPhase(2, value: BSKDrawInput.formatPoint(pt), modifiers: modifiers)
+        }
+    }
+
+    func handleRightMouseDown(at pt: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        emitPhase(3, value: BSKDrawInput.formatPoint(pt), modifiers: modifiers)
+    }
+
+    func handleMouseMoved(at pt: CGPoint, modifiers: NSEvent.ModifierFlags, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard trackHover && !action.isEmpty else { return }
+        if let prev = lastHoverPoint {
+            let dx = pt.x - prev.x
+            let dy = pt.y - prev.y
+            if (dx * dx + dy * dy) < 9.0 || (now - lastHoverTime) < 0.025 {
+                return
+            }
+        }
+        lastHoverPoint = pt
+        lastHoverTime = now
+        emitPhase(5, value: BSKDrawInput.formatPoint(pt), modifiers: modifiers)
+    }
+
+    func handleScroll(dx: CGFloat, dy: CGFloat, precise: Bool, modifiers: NSEvent.ModifierFlags) {
+        let formatted = BSKDrawInput.formatScroll(dx: dx, dy: dy, precise: precise)
+        guard formatted.dx != 0 || formatted.dy != 0 else { return }
+        emitPhase(6, value: formatted.value, modifiers: modifiers)
+    }
+
+    func handleMagnify(magnification: CGFloat, at pt: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        let formatted = BSKDrawInput.formatPinch(magnification: magnification, at: pt)
+        guard formatted.deltaX1000 != 0 else { return }
+        emitPhase(7, value: formatted.value, modifiers: modifiers)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard !action.isEmpty else {
+            super.mouseDown(with: event)
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        handleMouseDown(at: pt, clickCount: event.clickCount, modifiers: event.modifierFlags)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard !action.isEmpty else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        handleMouseDragged(at: pt, modifiers: event.modifierFlags)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard !action.isEmpty else {
+            super.mouseUp(with: event)
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        handleMouseUp(at: pt, modifiers: event.modifierFlags)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if hasContextMenu || action.isEmpty {
+            super.rightMouseDown(with: event)
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        handleRightMouseDown(at: pt, modifiers: event.modifierFlags)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard trackHover && !action.isEmpty else {
+            super.mouseMoved(with: event)
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(pt) else { return }
+        handleMouseMoved(at: pt, modifiers: event.modifierFlags)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        lastHoverPoint = nil
+        super.mouseExited(with: event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard !action.isEmpty else {
+            super.scrollWheel(with: event)
+            return
+        }
+        handleScroll(
+            dx: event.scrollingDeltaX,
+            dy: event.scrollingDeltaY,
+            precise: event.hasPreciseScrollingDeltas,
+            modifiers: event.modifierFlags
+        )
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard !action.isEmpty else {
+            super.magnify(with: event)
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        handleMagnify(magnification: event.magnification, at: pt, modifiers: event.modifierFlags)
+    }
+}
+
+private struct BSKDrawEventOverlay: NSViewRepresentable {
+    let action: String
+    let cursorHint: String
+    let trackHover: Bool
+    let hasContextMenu: Bool
+    let store: BSKStore<BSKWindow>
+
+    func makeNSView(context: Context) -> BSKDrawEventNSView {
+        let v = BSKDrawEventNSView(frame: .zero)
+        v.action = action
+        v.cursorHint = cursorHint
+        v.trackHover = trackHover
+        v.hasContextMenu = hasContextMenu
+        v.onEmit = { [store] act, val, num in
+            store.send(act, value: val, number: num)
+        }
+        return v
+    }
+
+    func updateNSView(_ nsView: BSKDrawEventNSView, context: Context) {
+        let cursorChanged = nsView.cursorHint != cursorHint
+        let hoverChanged = nsView.trackHover != trackHover || nsView.action != action
+        nsView.action = action
+        nsView.cursorHint = cursorHint
+        nsView.trackHover = trackHover
+        nsView.hasContextMenu = hasContextMenu
+        nsView.onEmit = { [store] act, val, num in
+            store.send(act, value: val, number: num)
+        }
+        if hoverChanged {
+            nsView.updateTrackingAreas()
+        }
+        if cursorChanged {
+            nsView.window?.invalidateCursorRects(for: nsView)
+        }
+    }
+}
+
+/// Tier-2 custom 2D vector/raster widget rendered natively on SwiftUI Canvas from Blood JSON draw commands.
+/// Supports down (`0`), drag (`1`), up (`2`), right-click (`3`), double-click (`4`), hover (`5`),
+/// scroll (`6`), pinch (`7`), and modifiers (`shift +10`, `cmd +20`, `opt +40`, `ctrl +80`).
 struct BSKDrawView: View {
     let node: BSKNode
     let action: String
     let store: BSKStore<BSKWindow>
-    @State private var isDragging = false
-    @State private var lastPoint: CGPoint? = nil
 
     private var commands: [BSKDrawCmd] {
         guard let data = node.text.data(using: .utf8),
@@ -474,14 +952,6 @@ struct BSKDrawView: View {
             return []
         }
         return decoded
-    }
-
-    private func sendMouse(_ phase: Int64, at pt: CGPoint) {
-        guard !action.isEmpty else { return }
-        let shiftFlag: Int64 = NSEvent.modifierFlags.contains(.shift) ? 10 : 0
-        let x = Int(pt.x.rounded())
-        let y = Int(pt.y.rounded())
-        store.send(action, value: "\(x):\(y)", number: phase + shiftFlag)
     }
 
     var body: some View {
@@ -552,6 +1022,106 @@ struct BSKDrawView: View {
                         }
                         ctx.fill(fillPath, with: .color(color))
                     }
+                case "minmax_wave":
+                    // Audacity-style asymmetric min/max peak + optional RMS inner dual-tone waveform
+                    if let mins = cmd.mins, let maxs = cmd.maxs {
+                        let n = min(mins.count, maxs.count)
+                        if n > 0 {
+                            let x0 = cmd.x ?? 0
+                            let y0 = cmd.y ?? 0
+                            let w = max(1.0, cmd.w ?? Double(size.width))
+                            let h = max(2.0, cmd.h ?? Double(size.height))
+                            let midY = y0 + h / 2.0
+                            let halfH = h * 0.48
+                            let stepX = w / Double(n)
+                            let bw = max(1.0, stepX)
+                            var peakPath = Path()
+                            for i in 0..<n {
+                                let lo = max(-1.0, min(1.0, mins[i]))
+                                let hi = max(-1.0, min(1.0, maxs[i]))
+                                let vMin = min(lo, hi)
+                                let vMax = max(lo, hi)
+                                let topY = midY - vMax * halfH
+                                let botY = midY - vMin * halfH
+                                let bh = max(1.0, botY - topY)
+                                let bx = x0 + Double(i) * stepX
+                                peakPath.addRect(CGRect(x: bx, y: topY, width: bw, height: bh))
+                            }
+                            ctx.fill(peakPath, with: .color(color))
+
+                            if let rmsArr = cmd.rms, !rmsArr.isEmpty {
+                                let rmsCount = min(n, rmsArr.count)
+                                let rmsBase = cmd.color2.flatMap { BSKColors.resolve($0) } ?? baseColor.opacity(0.65)
+                                let rmsColor = cmd.alpha.map { rmsBase.opacity($0) } ?? rmsBase
+                                var rmsPath = Path()
+                                for i in 0..<rmsCount {
+                                    let lo = max(-1.0, min(1.0, mins[i]))
+                                    let hi = max(-1.0, min(1.0, maxs[i]))
+                                    let vMin = min(lo, hi)
+                                    let vMax = max(lo, hi)
+                                    let peakTop = midY - vMax * halfH
+                                    let peakBot = midY - vMin * halfH
+                                    let amp = max(0.0, min(1.0, abs(rmsArr[i])))
+                                    let rTop = max(peakTop, midY - amp * halfH)
+                                    let rBot = min(peakBot, midY + amp * halfH)
+                                    if rBot > rTop {
+                                        let bx = x0 + Double(i) * stepX
+                                        rmsPath.addRect(CGRect(x: bx, y: rTop, width: bw, height: max(1.0, rBot - rTop)))
+                                    }
+                                }
+                                ctx.fill(rmsPath, with: .color(rmsColor))
+                            }
+                        }
+                    }
+                case "polygon":
+                    // Filled or stroked arbitrary 2D polygon/curve from [[x, y], ...]
+                    if let pts = cmd.points {
+                        let valid = pts.compactMap { p -> CGPoint? in
+                            guard p.count >= 2 else { return nil }
+                            return CGPoint(x: p[0], y: p[1])
+                        }
+                        if valid.count >= 2 {
+                            var path = Path()
+                            path.move(to: valid[0])
+                            for i in 1..<valid.count {
+                                path.addLine(to: valid[i])
+                            }
+                            if cmd.stroke == true {
+                                if cmd.closed ?? true {
+                                    path.closeSubpath()
+                                }
+                                ctx.stroke(path, with: .color(color), lineWidth: lw)
+                            } else if valid.count >= 3 {
+                                path.closeSubpath()
+                                ctx.fill(path, with: .color(color))
+                            }
+                        }
+                    }
+                case "heatmap":
+                    // Cached CGImage 2D spectrogram / heatmap tile (row-major top-to-bottom)
+                    if let cols = cmd.cols, let rows = cmd.rows, let cells = cmd.cells, cols > 0, rows > 0 {
+                        let x0 = cmd.x ?? 0
+                        let y0 = cmd.y ?? 0
+                        let w = max(1.0, cmd.w ?? Double(size.width))
+                        let h = max(1.0, cmd.h ?? Double(size.height))
+                        if let cgImg = BSKHeatmapCache.shared.image(
+                            cols: cols,
+                            rows: rows,
+                            cells: cells,
+                            palette: cmd.palette ?? "roseus"
+                        ) {
+                            let rect = CGRect(x: x0, y: y0, width: w, height: h)
+                            let img = Image(decorative: cgImg, scale: 1.0).interpolation(.medium)
+                            let resolved = ctx.resolve(img)
+                            if let alpha = cmd.alpha {
+                                var layerCtx = ctx
+                                layerCtx.opacity = max(0.0, min(1.0, alpha))
+                                layerCtx.draw(resolved, in: rect)
+                            } else {
+                                ctx.draw(resolved, in: rect)
+                            }
+                        }
+                    }
                 case "polyline":
                     // Oscilloscope / automation curve (samples in -1.0...1.0 across x..x+w, y..y+h)
                     if let samples = cmd.samples, samples.count >= 2 {
@@ -603,32 +1173,17 @@ struct BSKDrawView: View {
             }
         }
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                .onChanged { val in
-                    let pt = val.location
-                    if !isDragging {
-                        isDragging = true
-                        lastPoint = pt
-                        sendMouse(0, at: pt)
-                    } else if let prev = lastPoint {
-                        let dx = pt.x - prev.x
-                        let dy = pt.y - prev.y
-                        if (dx * dx + dy * dy) >= 9.0 {
-                            lastPoint = pt
-                            sendMouse(1, at: pt)
-                        }
-                    }
-                }
-                .onEnded { val in
-                    let wasDragging = isDragging
-                    isDragging = false
-                    lastPoint = nil
-                    if wasDragging {
-                        sendMouse(2, at: val.location)
-                    }
-                }
-        )
+        .overlay {
+            if !action.isEmpty || !node.cursor.isEmpty {
+                BSKDrawEventOverlay(
+                    action: action,
+                    cursorHint: node.cursor,
+                    trackHover: node.flag,
+                    hasContextMenu: !node.menu_items.isEmpty,
+                    store: store
+                )
+            }
+        }
     }
 }
 

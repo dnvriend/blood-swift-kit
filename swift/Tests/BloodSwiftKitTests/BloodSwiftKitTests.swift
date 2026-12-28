@@ -1,13 +1,14 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import BloodSwiftKit
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.9.9")
+    @Test("Version returns packed 0.10.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000909)
+        #expect(bsk_version() == 0x000A00)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -247,5 +248,277 @@ struct BloodSwiftKitTests {
 
         BSKHost.shared.closeWindow()
         BSKHost.shared.resetForTesting()
+    }
+
+    @Test("BSKDrawInput encodes phases 0..7 and modifiers with 100% legacy Shift compatibility")
+    func drawInputModifierEncoding() {
+        let combos: [(NSEvent.ModifierFlags, Int64, Bool)] = [
+            ([], 0, false),
+            ([.shift], 10, true),
+            ([.command], 20, false),
+            ([.shift, .command], 30, true),
+            ([.option], 40, false),
+            ([.shift, .option], 50, true),
+            ([.command, .option], 60, false),
+            ([.shift, .command, .option], 70, true),
+            ([.control], 80, false),
+            ([.shift, .control], 90, true),
+            ([.command, .control], 100, false),
+            ([.shift, .command, .control], 110, true),
+            ([.option, .control], 120, false),
+            ([.shift, .option, .control], 130, true),
+            ([.command, .option, .control], 140, false),
+            ([.shift, .command, .option, .control], 150, true),
+        ]
+
+        for (flags, expectedMod, expectedShift) in combos {
+            #expect(BSKDrawInput.modifierCode(flags) == expectedMod)
+            for phase: Int64 in 0...7 {
+                let encoded = BSKDrawInput.encodeNumber(phase: phase, modifiers: flags)
+                #expect(encoded % 10 == phase)
+                let mods = encoded / 10
+                #expect((mods % 2 == 1) == expectedShift)
+                #expect(((mods & 1) != 0) == flags.contains(.shift))
+                #expect(((mods & 2) != 0) == flags.contains(.command))
+                #expect(((mods & 4) != 0) == flags.contains(.option))
+                #expect(((mods & 8) != 0) == flags.contains(.control))
+            }
+        }
+
+        #expect(BSKDrawInput.formatPoint(CGPoint(x: 12.6, y: 44.2)) == "13:44")
+        let s1 = BSKDrawInput.formatScroll(dx: -4.4, dy: 12.6, precise: true)
+        #expect(s1.dx == -4 && s1.dy == 13 && s1.value == "-4:13")
+        let s2 = BSKDrawInput.formatScroll(dx: 0.0, dy: -2.0, precise: false)
+        #expect(s2.dx == 0 && s2.dy == -24 && s2.value == "0:-24")
+        let p = BSKDrawInput.formatPinch(magnification: 0.125, at: CGPoint(x: 100.4, y: 50.6))
+        #expect(p.deltaX1000 == 125 && p.value == "125:100:51")
+    }
+
+    @Test("BSKDrawEventNSView emits phases 0..7 with modifiers, hover opt-in, and cursors")
+    @MainActor
+    func drawEventNSViewPhasesAndCursors() {
+        var events: [(String, String, Int64)] = []
+        let view = BSKDrawEventNSView(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+        view.action = "timeline"
+        view.trackHover = false
+        view.onEmit = { a, v, n in events.append((a, v, n)) }
+
+        // Down -> small drag (throttled) -> large drag -> Up
+        view.handleMouseDown(at: CGPoint(x: 10, y: 20), clickCount: 1, modifiers: [.shift])
+        view.handleMouseDragged(at: CGPoint(x: 11, y: 21), modifiers: [.shift])
+        view.handleMouseDragged(at: CGPoint(x: 20, y: 25), modifiers: [.shift, .command])
+        view.handleMouseUp(at: CGPoint(x: 20, y: 25), modifiers: [])
+
+        // Right-click (phase 3) with Option (+40)
+        view.handleRightMouseDown(at: CGPoint(x: 50, y: 60), modifiers: [.option])
+
+        // Double-click (phase 4) with Control (+80)
+        view.handleMouseDown(at: CGPoint(x: 70, y: 30), clickCount: 2, modifiers: [.control])
+        view.handleMouseUp(at: CGPoint(x: 70, y: 30), modifiers: [])
+
+        // Hover ignored when trackHover == false
+        view.handleMouseMoved(at: CGPoint(x: 80, y: 40), modifiers: [], now: 1.0)
+        #expect(events.count == 6)
+
+        // Enable hover -> emits phase 5, throttled within 25ms or <3px
+        view.trackHover = true
+        view.handleMouseMoved(at: CGPoint(x: 80, y: 40), modifiers: [], now: 1.0)
+        view.handleMouseMoved(at: CGPoint(x: 81, y: 40), modifiers: [], now: 2.0) // <3px throttled
+        view.handleMouseMoved(at: CGPoint(x: 90, y: 40), modifiers: [], now: 1.01) // <25ms throttled
+        view.handleMouseMoved(at: CGPoint(x: 95, y: 45), modifiers: [.command], now: 1.05)
+
+        // Scroll (phase 6) with Cmd (+20) and Pinch (phase 7) with Opt (+40)
+        view.handleScroll(dx: -12, dy: 8, precise: true, modifiers: [.command])
+        view.handleMagnify(magnification: 0.25, at: CGPoint(x: 150, y: 60), modifiers: [.option])
+
+        #expect(events.count == 10)
+        #expect(events[0].0 == "timeline" && events[0].1 == "10:20" && events[0].2 == 10)
+        #expect(events[1].1 == "20:25" && events[1].2 == 31)
+        #expect(events[2].1 == "20:25" && events[2].2 == 2)
+        #expect(events[3].1 == "50:60" && events[3].2 == 43)
+        #expect(events[4].1 == "70:30" && events[4].2 == 84)
+        #expect(events[5].1 == "70:30" && events[5].2 == 2)
+        #expect(events[6].1 == "80:40" && events[6].2 == 5)
+        #expect(events[7].1 == "95:45" && events[7].2 == 25)
+        #expect(events[8].1 == "-12:8" && events[8].2 == 26)
+        #expect(events[9].1 == "250:150:60" && events[9].2 == 47)
+
+        #expect(BSKCursors.resolve("") == nil)
+        #expect(BSKCursors.resolve("arrow") == nil)
+        #expect(BSKCursors.resolve("ibeam") === NSCursor.iBeam)
+        #expect(BSKCursors.resolve("crosshair") === NSCursor.crosshair)
+        #expect(BSKCursors.resolve("hand") === NSCursor.pointingHand)
+        #expect(BSKCursors.resolve("resize_ew") === NSCursor.resizeLeftRight)
+        #expect(BSKCursors.resolve("resize_ns") === NSCursor.resizeUpDown)
+        #expect(BSKCursors.resolve("open_hand") === NSCursor.openHand)
+        #expect(BSKCursors.resolve("closed_hand") === NSCursor.closedHand)
+    }
+
+    @Test("BSKHeatmapCache generates cached CGImages for roseus, classic, and grayscale palettes")
+    func heatmapCacheAndPalettes() {
+        BSKHeatmapCache.shared.clear()
+        let cells = [255, 255, 0, 0]
+        let img1 = BSKHeatmapCache.shared.image(cols: 2, rows: 2, cells: cells, palette: "roseus")
+        let img2 = BSKHeatmapCache.shared.image(cols: 2, rows: 2, cells: cells, palette: "roseus")
+        let imgClassic = BSKHeatmapCache.shared.image(cols: 2, rows: 2, cells: cells, palette: "classic")
+        let imgGray = BSKHeatmapCache.shared.image(cols: 2, rows: 2, cells: cells, palette: "grayscale")
+
+        #expect(img1 != nil)
+        #expect(img1 === img2)
+        #expect(img1?.width == 2 && img1?.height == 2)
+        #expect(imgClassic != nil && imgClassic !== img1)
+        #expect(imgGray != nil && imgGray !== img1)
+        #expect(BSKHeatmapCache.shared.image(cols: 0, rows: 2, cells: [], palette: "roseus") == nil)
+
+        let g0 = BSKHeatmapCache.shared.paletteRGB("grayscale", intensity: 0)
+        let g255 = BSKHeatmapCache.shared.paletteRGB("grayscale", intensity: 255)
+        #expect(g0 == (0, 0, 0))
+        #expect(g255 == (255, 255, 255))
+
+        let r255 = BSKHeatmapCache.shared.paletteRGB("roseus", intensity: 255)
+        #expect(r255.0 > 240 && r255.1 > 235 && r255.2 > 220)
+    }
+
+    @Test("BSKDrawView renders minmax_wave, polygon, and row-major heatmap primitives + BSKNode cursor round-trip")
+    @MainActor
+    func drawViewMinMaxPolygonHeatmapRender() throws {
+        let cmds = """
+        [
+          {"op":"rect","x":0,"y":0,"w":300,"h":180,"color":"#000000"},
+          {"op":"minmax_wave","x":10,"y":10,"w":280,"h":50,"color":"#2563EB","color2":"#93C5FD","mins":[-0.9,-0.7,-0.8,-0.6],"maxs":[0.9,0.7,0.8,0.6],"rms":[0.45,0.35,0.4,0.3]},
+          {"op":"polygon","points":[[10,115],[150,70],[290,115]],"color":"#10B981","alpha":0.9,"stroke":false},
+          {"op":"polygon","points":[[10,115],[150,70],[290,115]],"color":"#F8FAFC","stroke":true,"closed":false,"line_width":2.0},
+          {"op":"heatmap","x":10,"y":125,"w":280,"h":45,"cols":4,"rows":2,"cells":[255,255,255,255,0,0,0,0],"palette":"grayscale"}
+        ]
+        """
+
+        // Verify direct JSON decoding of all new BSKDrawCmd fields
+        let decodedCmds = try JSONDecoder().decode([BSKDrawCmd].self, from: Data(cmds.utf8))
+        #expect(decodedCmds.count == 5)
+        #expect(decodedCmds[1].op == "minmax_wave")
+        #expect(decodedCmds[1].mins?.count == 4 && decodedCmds[1].rms?.count == 4)
+        #expect(decodedCmds[2].op == "polygon" && decodedCmds[2].points?.count == 3)
+        #expect(decodedCmds[4].op == "heatmap" && decodedCmds[4].cols == 4 && decodedCmds[4].rows == 2)
+
+        // Verify BSKNode.cursor round-trip and backwards-compatible decode when omitted
+        let legacyNodeJSON = #"{"kind":"draw_view","w":100,"h":50}"#
+        let legacyNode = try BSKWire.decode(BSKNode.self, from: Data(legacyNodeJSON.utf8))
+        #expect(legacyNode.cursor == "")
+
+        let node = BSKNode(
+            kind: "draw_view",
+            text: cmds,
+            action: "daw_timeline",
+            flag: true,
+            w: 300,
+            h: 180,
+            cursor: "ibeam"
+        )
+        let win = BSKWindow(
+            app_name: "DrawDawTest",
+            title: "DrawDawTest",
+            width: 320,
+            height: 200,
+            appearance: "dark",
+            root: node
+        )
+        let data = BSKWire.encode(win)
+        let roundTrip = try BSKWire.decode(BSKWindow.self, from: data)
+        #expect(roundTrip.root.cursor == "ibeam")
+        #expect(roundTrip.root.flag == true)
+
+        // Render BSKDrawView directly via SwiftUI ImageRenderer for exact pixel verification
+        let renderNode = BSKNode(kind: "draw_view", text: cmds, w: 300, h: 180)
+        let store = BSKStore<BSKWindow>(initial: win)
+        let renderer = ImageRenderer(content: BSKDrawView(node: renderNode, action: "", store: store).frame(width: 300, height: 180))
+        renderer.scale = 1.0
+        guard let cg = renderer.cgImage else {
+            Issue.record("Failed to render BSKDrawView to CGImage")
+            return
+        }
+        let rep = NSBitmapImageRep(cgImage: cg)
+
+        // Sample center of minmax_wave (blue/cyan), polygon (green), and heatmap row 0 (white) vs row 1 (black)
+        let waveCol = rep.colorAt(x: 150, y: 35)?.usingColorSpace(.sRGB)
+        let polyCol = rep.colorAt(x: 150, y: 100)?.usingColorSpace(.sRGB)
+        let heatTop = rep.colorAt(x: 150, y: 132)?.usingColorSpace(.sRGB)
+        let heatBot = rep.colorAt(x: 150, y: 162)?.usingColorSpace(.sRGB)
+
+        #expect((waveCol?.blueComponent ?? 0) > 0.5, "Expected bright blue/cyan minmax_wave center, got \(String(describing: waveCol))")
+        #expect((polyCol?.greenComponent ?? 0) > 0.4, "Expected green filled polygon interior, got \(String(describing: polyCol))")
+        #expect((heatTop?.redComponent ?? 0) > 0.8, "Expected top row of grayscale heatmap (255) to be bright, got \(String(describing: heatTop))")
+        #expect((heatBot?.redComponent ?? 1) < 0.2, "Expected bottom row of grayscale heatmap (0) to be dark, got \(String(describing: heatBot))")
+    }
+
+    @Test("Retained Metal 3 viewport uploads mesh, renders offscreen, and GPU-picks exact pickId")
+    @MainActor
+    func metalViewportOffscreenAndPick() throws {
+        guard let renderer = BSKMetalRegistry.shared.ensureRenderer(id: "swift_test_vp") else {
+            Issue.record("Failed to initialize BSKMetalRenderer")
+            return
+        }
+        renderer.clearMeshes()
+        let verts: [Float] = [
+            -1.0, -1.0, 0.0, 0, 0, 1, 0.9, 0.4, 0.2, 1.0, 0.0, 0.35,
+             1.0, -1.0, 0.0, 0, 0, 1, 0.9, 0.4, 0.2, 1.0, 0.0, 0.35,
+             0.0,  1.0, 0.0, 0, 0, 1, 0.9, 0.4, 0.2, 1.0, 0.0, 0.35,
+        ]
+        let idxs: [UInt32] = [0, 1, 2]
+        let meshId = verts.withUnsafeBufferPointer { vp in
+            idxs.withUnsafeBufferPointer { ip in
+                renderer.uploadMesh(vertsPtr: vp.baseAddress!, floatCount: verts.count, indicesPtr: ip.baseAddress!, indexCount: idxs.count)
+            }
+        }
+        #expect(meshId == 1)
+
+        renderer.setCamera(
+            BSKMetalCamera(eye: SIMD3<Float>(0, 0, 3.5), fovDeg: 45, target: .zero, nearZ: 0.1, up: SIMD3<Float>(0, 1, 0), farZ: 100),
+            wireframe: false,
+            timeSec: 1.0,
+            selectedPickId: 200
+        )
+
+        var instBytes = Data(count: 96)
+        instBytes.withUnsafeMutableBytes { buf in
+            let p = buf.baseAddress!
+            let ident: [Float] = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 1,1,1,1]
+            for (i, f) in ident.enumerated() {
+                p.storeBytes(of: f, toByteOffset: i * 4, as: Float.self)
+            }
+            p.storeBytes(of: meshId, toByteOffset: 80, as: UInt32.self)
+            p.storeBytes(of: UInt32(200), toByteOffset: 84, as: UInt32.self)
+            p.storeBytes(of: UInt32(0), toByteOffset: 88, as: UInt32.self)
+            p.storeBytes(of: UInt32(0), toByteOffset: 92, as: UInt32.self)
+        }
+        instBytes.withUnsafeBytes { buf in
+            renderer.submitInstances(ptr: buf.baseAddress, count: 1)
+        }
+
+        let res = renderer.renderOffscreen(width: 128, height: 128)
+        #expect(res.ok)
+        #expect(res.trisDrawn == 1)
+        #expect(res.drawCalls == 1)
+
+        // Center pixel hits the triangle -> hardware r32Uint pick returns exact 200
+        let pickedCenter = renderer.pickAt(normX: 0.5, normY: 0.5, viewWidth: 128, viewHeight: 128)
+        #expect(pickedCenter == 200)
+        // Corner misses -> returns 0
+        let pickedCorner = renderer.pickAt(normX: 0.02, normY: 0.02, viewWidth: 128, viewHeight: 128)
+        #expect(pickedCorner == 0)
+
+        let tmpPng = NSTemporaryDirectory() + "bsk_metal_test_\(UUID().uuidString).png"
+        defer { try? FileManager.default.removeItem(atPath: tmpPng) }
+        #expect(renderer.saveSnapshotPNG(to: tmpPng, width: 128, height: 128))
+        #expect(FileManager.default.fileExists(atPath: tmpPng))
+    }
+
+    @Test("BSKMetalSurfaceNSView exposes CAMetalLayer and registers pointer cleanly")
+    @MainActor
+    func metalSurfaceLayerCheck() {
+        let view = BSKMetalSurfaceNSView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        BSKMetalSurfaceRegistry.shared.register(id: "test_surface", view: view)
+        #expect(view.nsViewPointer != 0)
+        #expect(view.metalLayerPointer != 0)
+        #expect(BSKMetalSurfaceRegistry.shared.view(id: "test_surface") === view)
     }
 }

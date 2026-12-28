@@ -197,6 +197,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
     public var border: String
     public var radius: Double
     public var tooltip: String
+    public var cursor: String
     public var disabled: Bool
     public var children: [BSKNode]
 
@@ -227,6 +228,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         border: String = "",
         radius: Double = 0,
         tooltip: String = "",
+        cursor: String = "",
         disabled: Bool = false,
         children: [BSKNode] = []
     ) {
@@ -256,6 +258,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.border = border
         self.radius = radius
         self.tooltip = tooltip
+        self.cursor = cursor
         self.disabled = disabled
         self.children = children
     }
@@ -263,7 +266,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case kind, id, label, text, value, action, number, flag, selected
         case items, columns, rows, menu_items, diagnostics, x, y, w, h, spacing, padding, style
-        case bg, fg, border, radius, tooltip, disabled, children
+        case bg, fg, border, radius, tooltip, cursor, disabled, children
     }
 
     public init(from decoder: Decoder) throws {
@@ -294,6 +297,7 @@ public struct BSKNode: Codable, Sendable, Equatable {
         self.border = try c.decodeIfPresent(String.self, forKey: .border) ?? ""
         self.radius = try c.decodeIfPresent(Double.self, forKey: .radius) ?? 0
         self.tooltip = try c.decodeIfPresent(String.self, forKey: .tooltip) ?? ""
+        self.cursor = try c.decodeIfPresent(String.self, forKey: .cursor) ?? ""
         self.disabled = try c.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
         self.children = try c.decodeIfPresent([BSKNode].self, forKey: .children) ?? []
     }

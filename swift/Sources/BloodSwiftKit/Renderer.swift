@@ -184,6 +184,7 @@ struct BSKNodeView: View {
             }
             .disabled(node.disabled)
             .help(node.tooltip)
+            .modifier(BSKCursorHoverModifier(hint: node.kind == "draw_view" ? "" : node.cursor))
     }
 
     @ViewBuilder
@@ -283,6 +284,12 @@ struct BSKNodeView: View {
             BSKIconRowView(node: node, action: emitAction, store: store)
         case "draw_view":
             BSKDrawView(node: node, action: emitAction, store: store)
+        case "metal_viewport":
+            BSKMetalViewportView(viewportId: node.value.isEmpty ? node.id : node.value, action: emitAction, store: store)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case "metal_surface":
+            BSKMetalSurfaceSwiftUIView(surfaceId: node.value.isEmpty ? node.id : node.value, action: emitAction, store: store)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         case "dock_split":
             BSKDockSplitView(node: node, store: store)
         case "dock_leaf":

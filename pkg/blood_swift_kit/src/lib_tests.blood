@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.9.9 over cdecl" {
+test "runtime version matches 0.10.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000909u32
+        assert runtime_version() == 0x000A00u32
         assert !capture_screenshot("")
     }
 }
@@ -178,4 +178,102 @@ test "code_editor_ide serializes diagnostics, completions, and jump-to-line curs
     assert json.contains("type_mismatch")
     assert json.contains("std.json")
     assert ed.x == 4.0
+}
+
+test "draw_view_interactive and with_cursor serialize cleanly while draw_view stays backwards-compatible" {
+    let legacy = draw_view("[]", 320.0, 120.0, "wave_tap")
+    assert legacy.cursor == ""
+    assert !legacy.flag
+
+    let interactive = draw_view_interactive(
+        "[{\"op\":\"minmax_wave\",\"x\":0,\"y\":0,\"w\":320,\"h\":120,\"mins\":[-0.5],\"maxs\":[0.5],\"rms\":[0.25]}]",
+        320.0,
+        120.0,
+        "daw_timeline",
+        "ibeam",
+        true
+    )
+    assert interactive.kind == "draw_view"
+    assert interactive.cursor == "ibeam"
+    assert interactive.flag
+    let json = std.json.encode(interactive)
+    assert json.contains("\"cursor\":\"ibeam\"")
+    assert json.contains("\"flag\":true")
+    assert json.contains("minmax_wave")
+
+    let hand_btn = with_cursor(button("Play", "play", ""), "hand")
+    assert hand_btn.cursor == "hand"
+    let sf = scroll_follow(true, "end", [])
+    assert sf.flag
+}
+
+test "metal_viewport and metal_surface nodes and flat cdecl Metal 3 pipeline" {
+    let vp = metal_viewport("director_main", "vp")
+    let surf = metal_surface("bgpu_main", "surf")
+    assert vp.kind == "metal_viewport"
+    assert vp.value == "director_main"
+    assert surf.kind == "metal_surface"
+    assert surf.value == "bgpu_main"
+
+    provide { Bridge } {
+        assert metal_init("test_vp")
+        let dev = metal_device_name()
+        assert dev.len() > 0u64
+
+        // Single triangle (3 vertices * 12 floats = 36 floats)
+        let verts: Vec<f32> = [
+            -1.0f32, -1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 0.5f32, 0.2f32, 1.0f32, 0.0f32, 0.4f32,
+             1.0f32, -1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 0.5f32, 0.2f32, 1.0f32, 0.0f32, 0.4f32,
+             0.0f32,  1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 0.5f32, 0.2f32, 1.0f32, 0.0f32, 0.4f32,
+        ]
+        let idxs: Vec<u32> = [0u32, 1u32, 2u32]
+        let mesh_id = metal_upload_mesh("test_vp", verts.view_of(), idxs.view_of())
+        assert mesh_id == 1u32
+
+        let cam = MetalCamera {
+            eye_x: 0.0f32, eye_y: 0.0f32, eye_z: 4.0f32, fov_deg: 45.0f32,
+            target_x: 0.0f32, target_y: 0.0f32, target_z: 0.0f32, near_z: 0.1f32,
+            up_x: 0.0f32, up_y: 1.0f32, up_z: 0.0f32, far_z: 100.0f32,
+        }
+        metal_set_camera("test_vp", cam, false, 1.0f32, 100u32)
+
+        let insts: Vec<MetalInstance> = [
+            MetalInstance {
+                m00: 1.0f32, m10: 0.0f32, m20: 0.0f32, m30: 0.0f32,
+                m01: 0.0f32, m11: 1.0f32, m21: 0.0f32, m31: 0.0f32,
+                m02: 0.0f32, m12: 0.0f32, m22: 1.0f32, m32: 0.0f32,
+                m03: 0.0f32, m13: 0.0f32, m23: 0.0f32, m33: 1.0f32,
+                tint_r: 1.0f32, tint_g: 1.0f32, tint_b: 1.0f32, tint_a: 1.0f32,
+                mesh_id, pick_id: 100u32, flags: 0u32, pad: 0u32,
+            },
+        ]
+        metal_submit_instances("test_vp", insts.view_of())
+
+        let solid: Vec<MetalLineVertex> = [
+            MetalLineVertex { x: -2.0f32, y: 0.0f32, z: 0.0f32, dist: 0.0f32, r: 0.2f32, g: 0.9f32, b: 1.0f32, a: 1.0f32 },
+            MetalLineVertex { x:  2.0f32, y: 0.0f32, z: 0.0f32, dist: 0.0f32, r: 0.2f32, g: 0.9f32, b: 1.0f32, a: 1.0f32 },
+        ]
+        let dashed: Vec<MetalLineVertex> = [
+            MetalLineVertex { x: 0.0f32, y: 0.0f32, z: 0.0f32, dist: 0.0f32, r: 1.0f32, g: 0.8f32, b: 0.2f32, a: 1.0f32 },
+            MetalLineVertex { x: 0.0f32, y: 2.0f32, z: 0.0f32, dist: 2.0f32, r: 1.0f32, g: 0.8f32, b: 0.2f32, a: 1.0f32 },
+        ]
+        metal_submit_lines("test_vp", solid.view_of(), dashed.view_of())
+
+        let stats = metal_render_offscreen("test_vp", 128u32, 96u32)
+        assert stats.is_some()
+        if stats is .Some(st) {
+            assert st.tris_drawn == 1u32
+            assert st.draw_calls == 3u32
+        }
+        assert !metal_render_snapshot("test_vp", "", 64u32, 64u32)
+        assert metal_poll_event("test_vp").is_none()
+        metal_clear_meshes("test_vp")
+
+        // Unmounted surface queries return safe defaults
+        assert surface_ns_view("unmounted") == 0u64
+        assert surface_metal_layer("unmounted") == 0u64
+        assert surface_drawable_size("unmounted").is_none()
+        surface_set_tick("unmounted", 0u32)
+        assert surface_poll_event("unmounted").is_none()
+    }
 }

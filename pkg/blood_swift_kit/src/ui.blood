@@ -99,6 +99,7 @@ pub struct Node {
     pub border: str = ""
     pub radius: f64 = 0.0
     pub tooltip: str = ""
+    pub cursor: str = ""
     pub disabled: bool = false
     pub children: Vec<Node> = []
 }
@@ -273,6 +274,27 @@ pub fn hscroll(spacing: f64, children: Vec<Node>) -> Node {
 /// Tier-2 custom 2D vector widget drawn in pure Blood via JSON draw commands on SwiftUI Canvas.
 pub fn draw_view(commands_json: str, w: f64, h: f64, action: str) -> Node {
     Node { kind: "draw_view", text: commands_json.clone(), w: w, h: h, action: action.clone() }
+}
+
+/// Interactive 2D vector/raster widget with native macOS cursor hint (`"ibeam"`, `"crosshair"`, `"hand"`,
+/// `"resize_ew"`, `"resize_ns"`, `"open_hand"`, `"closed_hand"`) and optional throttled hover events (`phase = 5`).
+pub fn draw_view_interactive(
+    commands_json: str,
+    w: f64,
+    h: f64,
+    action: str,
+    cursor: str,
+    track_hover: bool
+) -> Node {
+    Node {
+        kind: "draw_view",
+        text: commands_json.clone(),
+        w: w,
+        h: h,
+        action: action.clone(),
+        cursor: cursor.clone(),
+        flag: track_hover,
+    }
 }
 
 /// Tier-3 custom native widget resolved through `BSKWidgetRegistry` by `custom_kind`.
@@ -549,6 +571,17 @@ pub fn chart(title: str, style: str, points: Vec<Vec<str>>) -> Node {
     Node { kind: "chart", label: title.clone(), style: style.clone(), rows: points.clone() }
 }
 
+/// Retained hardware-accelerated Metal 3 3D viewport (`MTKView`, 4x MSAA, GPU Pick ID).
+/// Upload geometry/instances/lines via `metal_upload_mesh` / `metal_submit_*` using `viewport_id`.
+pub fn metal_viewport(viewport_id: str, action: str) -> Node {
+    Node { kind: "metal_viewport", id: viewport_id.clone(), value: viewport_id.clone(), action: action.clone(), style: "expand" }
+}
+
+/// Raw `CAMetalLayer`-backed NSView for pure-Blood `bgpu-metal` rendering inside a `BSKWindow` pane.
+pub fn metal_surface(surface_id: str, action: str) -> Node {
+    Node { kind: "metal_surface", id: surface_id.clone(), value: surface_id.clone(), action: action.clone(), style: "expand" }
+}
+
 // MARK: - Geometry Modifiers
 
 pub fn with_frame(node: Node, w: f64, h: f64) -> Node {
@@ -576,6 +609,12 @@ pub fn with_chrome(node: Node, bg: str, fg: str, border: str, radius: f64) -> No
 pub fn with_tooltip(node: Node, tip: str) -> Node {
     let out = node.clone()
     out.tooltip = tip.clone()
+    out
+}
+
+pub fn with_cursor(node: Node, cursor: str) -> Node {
+    let out = node.clone()
+    out.cursor = cursor.clone()
     out
 }
 

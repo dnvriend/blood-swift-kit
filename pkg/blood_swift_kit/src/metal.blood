@@ -1,0 +1,139 @@
+/// Typed, safe Blood wrappers for `metal_viewport` (retained Metal 3 `MTKView`)
+/// and `metal_surface` (raw `CAMetalLayer` for pure-Blood `bgpu-metal`).
+/// Zero JSON per frame; memory-safe wrappers over `Bridge`.
+namespace blood_swift_kit
+
+// MARK: - Retained Metal 3 Viewport (`metal_viewport`)
+
+/// Initialize (or fetch) a retained Metal 3 viewport renderer by `viewport_id` (e.g. `"main"`).
+pub fn metal_init(viewport_id: str) -> bool needs { Bridge } {
+    Bridge.metal_init(std.bytes.of_str(viewport_id)) != 0u8
+}
+
+/// Return the active Apple Silicon Metal GPU device name (e.g. `"Apple M4 Pro"`).
+pub fn metal_device_name() -> str needs { Bridge } {
+    let buf = std.bytes.Bytes.with_capacity(128u64)
+    while buf.len() < 128u64 {
+        buf.push_byte(0u8)
+    }
+    let n = Bridge.metal_device_name(mut buf.slice_mut(0u64, 128u64))
+    if n == 0u64 {
+        return "Unavailable"
+    }
+    let out = std.bytes.Bytes.with_capacity(n)
+    out.push_bytes(buf.view_of()[0u64..n])
+    try {
+        out.to_str()?
+    } catch {
+        std.Malformed { .. } => "Metal GPU"
+    }
+}
+
+/// Upload static indexed geometry ONCE to retained M4 Metal GPU buffers.
+/// `verts` holds 12 `f32` per vertex: `[px, py, pz, nx, ny, nz, r, g, b, a, emissive, roughness]`.
+/// Returns a non-zero `mesh_id` handle (`0` on failure).
+pub fn metal_upload_mesh(viewport_id: str, verts: [f32], indices: [u32]) -> u32 needs { Bridge } {
+    Bridge.metal_upload_mesh(std.bytes.of_str(viewport_id), verts, indices)
+}
+
+/// Clear all uploaded GPU meshes on `viewport_id` (e.g. before loading a different scene).
+pub fn metal_clear_meshes(viewport_id: str) -> () needs { Bridge } {
+    Bridge.metal_clear_meshes(std.bytes.of_str(viewport_id))
+}
+
+/// Set camera, wireframe mode, deterministic timestamp `t`, and selected GPU pick ID.
+pub fn metal_set_camera(
+    viewport_id: str,
+    cam: MetalCamera,
+    wireframe: bool,
+    time_sec: f32,
+    selected_pick_id: u32,
+) -> () needs { Bridge } {
+    Bridge.metal_set_camera(
+        std.bytes.of_str(viewport_id),
+        cam,
+        if wireframe { 1u8 } else { 0u8 },
+        time_sec,
+        selected_pick_id,
+    )
+}
+
+/// Submit per-frame mesh instances (flat C array, zero JSON).
+pub fn metal_submit_instances(viewport_id: str, instances: [MetalInstance]) -> () needs { Bridge } {
+    Bridge.metal_submit_instances(std.bytes.of_str(viewport_id), instances)
+}
+
+/// Submit per-frame solid and dashed 3D polylines (grid, axes, flight paths, Look-At rays, hints).
+pub fn metal_submit_lines(
+    viewport_id: str,
+    solid: [MetalLineVertex],
+    dashed: [MetalLineVertex],
+) -> () needs { Bridge } {
+    Bridge.metal_submit_lines(std.bytes.of_str(viewport_id), solid, dashed)
+}
+
+/// Render one offscreen 4x MSAA frame using the exact interactive Metal 3 pipeline (for `--bench`).
+pub fn metal_render_offscreen(viewport_id: str, width: u32, height: u32) -> Option<MetalFrameStats> needs { Bridge } {
+    let stats = MetalFrameStats { cpu_ms: 0.0, gpu_ms: 0.0, draw_calls: 0u32, tris_drawn: 0u32 }
+    if Bridge.metal_render_offscreen(std.bytes.of_str(viewport_id), width, height, mut stats) != 0u8 {
+        .Some(stats)
+    } else {
+        .None
+    }
+}
+
+/// Render an offscreen 4x MSAA frame and save it as a PNG to `path` (for `--snapshot`).
+pub fn metal_render_snapshot(viewport_id: str, path: str, width: u32, height: u32) -> bool needs { Bridge } {
+    Bridge.metal_render_snapshot(std.bytes.of_str(viewport_id), std.bytes.of_str(path), width, height) != 0u8
+}
+
+/// Pop the next flat C-ABI viewport input event (zero JSON), or `.None` if queue is empty.
+pub fn metal_poll_event(viewport_id: str) -> Option<MetalInputEvent> needs { Bridge } {
+    let ev = MetalInputEvent {
+        kind: 0u32, pick_id: 0u32, modifiers: 0u32, pad: 0u32,
+        f0: 0.0f32, f1: 0.0f32, f2: 0.0f32, f3: 0.0f32,
+    }
+    if Bridge.metal_poll_event(std.bytes.of_str(viewport_id), mut ev) != 0u8 {
+        .Some(ev)
+    } else {
+        .None
+    }
+}
+
+// MARK: - Raw CAMetalLayer Surface (`metal_surface` for `bgpu-metal`)
+
+/// Return the mounted `NSView*` pointer as `u64` (`0` if not yet mounted in a `BSKWindow`).
+pub fn surface_ns_view(surface_id: str) -> u64 needs { Bridge } {
+    Bridge.surface_ns_view(std.bytes.of_str(surface_id))
+}
+
+/// Return the mounted `CAMetalLayer*` pointer as `u64` (`0` if not yet mounted).
+pub fn surface_metal_layer(surface_id: str) -> u64 needs { Bridge } {
+    Bridge.surface_metal_layer(std.bytes.of_str(surface_id))
+}
+
+/// Query the backing pixel dimensions `(width, height)` of a mounted `metal_surface`.
+pub fn surface_drawable_size(surface_id: str) -> Option<(u32, u32)> needs { Bridge } {
+    let w = 0u32
+    let h = 0u32
+    if Bridge.surface_drawable_size(std.bytes.of_str(surface_id), mut w, mut h) != 0u8 {
+        .Some((w, h))
+    } else {
+        .None
+    }
+}
+
+/// Enable (`fps > 0`, e.g. 60) or disable (`fps == 0`) frame-tick events for a mounted `metal_surface`.
+pub fn surface_set_tick(surface_id: str, fps: u32) -> () needs { Bridge } {
+    Bridge.surface_set_tick(std.bytes.of_str(surface_id), fps)
+}
+
+/// Pop the next flat C-ABI event from `metal_surface`, or `.None` if empty.
+pub fn surface_poll_event(surface_id: str) -> Option<MetalSurfaceEvent> needs { Bridge } {
+    let ev = MetalSurfaceEvent { kind: 0u32, flags: 0u32, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+    if Bridge.surface_poll_event(std.bytes.of_str(surface_id), mut ev) != 0u8 {
+        .Some(ev)
+    } else {
+        .None
+    }
+}

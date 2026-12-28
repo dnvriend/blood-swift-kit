@@ -247,8 +247,8 @@ public func bsk_capture_screenshot(_ pathPtr: UnsafePointer<UInt8>?, _ pathLen: 
 
 @_cdecl("bsk_version")
 public func bsk_version() -> UInt32 {
-    // 0.9.9 packed as (major << 16) | (minor << 8) | patch
-    return (0 << 16) | (9 << 8) | 9
+    // 0.10.0 packed as (major << 16) | (minor << 8) | patch
+    return (0 << 16) | (10 << 8) | 0
 }
 
 private func copyBytes(_ ptr: UnsafePointer<UInt8>?, _ len: Int) -> Data {
