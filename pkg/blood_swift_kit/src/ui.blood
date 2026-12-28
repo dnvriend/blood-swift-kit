@@ -397,6 +397,11 @@ pub fn scroll(children: Vec<Node>) -> Node {
     Node { kind: "scroll", style: "expand", children: children.clone() }
 }
 
+/// Vertical scroll container that optionally auto-scrolls to bottom whenever `anchor_key` changes.
+pub fn scroll_follow(follow: bool, anchor_key: str, children: Vec<Node>) -> Node {
+    Node { kind: "scroll", style: "expand", flag: follow, value: anchor_key.clone(), children: children.clone() }
+}
+
 pub fn card(title: str, body_text: str, children: Vec<Node>) -> Node {
     Node { kind: "card", label: title.clone(), text: body_text.clone(), padding: 4.0, children: children.clone() }
 }

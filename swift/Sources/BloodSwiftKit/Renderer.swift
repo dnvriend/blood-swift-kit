@@ -233,15 +233,38 @@ struct BSKNodeView: View {
                 }
             }
         case "scroll":
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: CGFloat(node.spacing)) {
-                    ForEach(node.children.indices, id: \.self) { i in
-                        BSKNodeView(node: node.children[i], store: store)
+            if node.flag {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: CGFloat(node.spacing)) {
+                            ForEach(node.children.indices, id: \.self) { i in
+                                BSKNodeView(node: node.children[i], store: store)
+                            }
+                            Color.clear
+                                .frame(height: 1)
+                                .id("__bsk_scroll_bottom__")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .onAppear {
+                        proxy.scrollTo("__bsk_scroll_bottom__", anchor: .bottom)
+                    }
+                    .onChange(of: node.value) { _, _ in
+                        proxy.scrollTo("__bsk_scroll_bottom__", anchor: .bottom)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+            } else {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: CGFloat(node.spacing)) {
+                        ForEach(node.children.indices, id: \.self) { i in
+                            BSKNodeView(node: node.children[i], store: store)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case "hscroll":
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .center, spacing: CGFloat(node.spacing)) {
