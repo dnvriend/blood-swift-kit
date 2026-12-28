@@ -268,6 +268,34 @@ final class BSKCodeTextView: NSTextView {
         return matches.isEmpty ? nil : Array(matches.prefix(32))
     }
 
+    override func paste(_ sender: Any?) {
+        // Always paste plain text so rich formatting from external apps never corrupts syntax highlighting.
+        pasteAsPlainText(sender)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
+            switch key {
+            case "c":
+                copy(nil)
+                return true
+            case "x":
+                cut(nil)
+                return true
+            case "v":
+                paste(nil)
+                return true
+            case "a":
+                selectAll(nil)
+                return true
+            default:
+                break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         let isCtrlSpace = event.modifierFlags.contains(.control)
             && (event.keyCode == 49 || event.charactersIgnoringModifiers == " ")

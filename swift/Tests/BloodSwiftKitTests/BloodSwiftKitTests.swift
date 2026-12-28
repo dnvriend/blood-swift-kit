@@ -5,9 +5,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.9.8")
+    @Test("Version returns packed 0.9.9")
     func versionCheck() {
-        #expect(bsk_version() == 0x000908)
+        #expect(bsk_version() == 0x000909)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -187,5 +187,30 @@ struct BloodSwiftKitTests {
         let c4 = tv.completions(forPartialWordRange: r4, indexOfSelectedItem: &idx4) ?? []
         #expect(c4.contains("form.lbl_title"))
         #expect(!c4.contains("form.lbl_title.caption"))
+    }
+
+    @Test("BSKCodeTextView supports Copy, Cut, Paste (plain text), and Select All")
+    @MainActor
+    func codeEditorCopyCutPaste() throws {
+        let tv = BSKCodeTextView(usingTextLayoutManager: false)
+        tv.isEditable = true
+        tv.isSelectable = true
+        tv.string = "hello blood world"
+
+        // Copy "blood"
+        tv.setSelectedRange(NSRange(location: 6, length: 5))
+        tv.copy(nil)
+        #expect(NSPasteboard.general.string(forType: .string) == "blood")
+
+        // Cut "hello "
+        tv.setSelectedRange(NSRange(location: 0, length: 6))
+        tv.cut(nil)
+        #expect(NSPasteboard.general.string(forType: .string) == "hello ")
+        #expect(tv.string == "blood world")
+
+        // Paste at end
+        tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+        tv.paste(nil)
+        #expect(tv.string == "blood worldhello ")
     }
 }

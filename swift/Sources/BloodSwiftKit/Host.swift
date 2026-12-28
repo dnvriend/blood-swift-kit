@@ -526,10 +526,36 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for menuDef in menus {
             let topItem = NSMenuItem()
             let nsMenu = NSMenu(title: menuDef.title)
-            nsMenu.autoenablesItems = false
+            let isEditMenu = menuDef.title.caseInsensitiveCompare("Edit") == .orderedSame
+            nsMenu.autoenablesItems = isEditMenu
+            var existingKeys: Set<String> = []
             for itemDef in menuDef.items {
                 if itemDef.separator {
                     nsMenu.addItem(.separator())
+                    continue
+                }
+                if !itemDef.shortcut.isEmpty {
+                    existingKeys.insert(itemDef.shortcut.lowercased())
+                }
+                if itemDef.action.hasPrefix("sys:") {
+                    let sel: Selector?
+                    switch itemDef.action {
+                    case "sys:cut": sel = #selector(NSText.cut(_:))
+                    case "sys:copy": sel = #selector(NSText.copy(_:))
+                    case "sys:paste": sel = #selector(NSText.paste(_:))
+                    case "sys:select_all": sel = #selector(NSText.selectAll(_:))
+                    case "sys:undo": sel = Selector(("undo:"))
+                    case "sys:redo": sel = Selector(("redo:"))
+                    default: sel = nil
+                    }
+                    let nsItem = NSMenuItem(
+                        title: itemDef.title,
+                        action: sel,
+                        keyEquivalent: itemDef.shortcut
+                    )
+                    nsItem.target = nil
+                    nsItem.keyEquivalentModifierMask = parseModifierMask(itemDef.modifiers, shortcut: itemDef.shortcut)
+                    nsMenu.addItem(nsItem)
                     continue
                 }
                 let nsItem = NSMenuItem(
@@ -545,6 +571,23 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 menuBindings[tag] = itemDef
                 tag += 1
                 nsMenu.addItem(nsItem)
+            }
+            if isEditMenu {
+                let standardEdit: [(String, Selector, String)] = [
+                    ("Cut", #selector(NSText.cut(_:)), "x"),
+                    ("Copy", #selector(NSText.copy(_:)), "c"),
+                    ("Paste", #selector(NSText.paste(_:)), "v"),
+                    ("Select All", #selector(NSText.selectAll(_:)), "a"),
+                ]
+                let missing = standardEdit.filter { !existingKeys.contains($0.2) }
+                if !missing.isEmpty {
+                    if !nsMenu.items.isEmpty { nsMenu.addItem(.separator()) }
+                    for (title, sel, key) in missing {
+                        let mi = NSMenuItem(title: title, action: sel, keyEquivalent: key)
+                        mi.target = nil
+                        nsMenu.addItem(mi)
+                    }
+                }
             }
             topItem.submenu = nsMenu
             bar.addItem(topItem)
