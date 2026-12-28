@@ -75,6 +75,7 @@ pub extern service Bridge {
     fn open_file(title: [u8], ext: [u8]) -> u64 = "bsk_open_file"
     fn save_file(title: [u8], default_name: [u8]) -> u64 = "bsk_save_file"
     fn open_folder(title: [u8]) -> u64 = "bsk_open_folder"
+    fn open_dir(title: [u8]) -> u64 = "bsk_open_dir"
     fn alert(title: [u8], message: [u8], destructive: u8) -> u8 = "bsk_alert"
     fn prompt(title: [u8], message: [u8], placeholder: [u8], default_val: [u8]) -> u64 = "bsk_prompt"
     fn clipboard_set(text: [u8]) -> () = "bsk_clipboard_set"
@@ -131,4 +132,13 @@ pub extern service Bridge {
     fn surface_drawable_size(surface_id: [u8], mut out_w: u32, mut out_h: u32) -> u8 = "bsk_surface_drawable_size"
     fn surface_set_tick(surface_id: [u8], fps: u32) -> () = "bsk_surface_set_tick"
     fn surface_poll_event(surface_id: [u8], mut out_ev: MetalSurfaceEvent) -> u8 = "bsk_surface_poll_event"
+
+    // Native macOS AVFoundation Audio Playback (`AVAudioPlayer`)
+    fn audio_load(path: [u8]) -> f64 = "bsk_audio_load"
+    fn audio_play(at_sec: f64) -> u8 = "bsk_audio_play"
+    fn audio_pause() -> () = "bsk_audio_pause"
+    fn audio_seek(sec: f64) -> () = "bsk_audio_seek"
+    fn audio_time() -> f64 = "bsk_audio_time"
+    fn audio_set_volume(vol: f32) -> () = "bsk_audio_set_volume"
+    fn audio_stop() -> () = "bsk_audio_stop"
 }

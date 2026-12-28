@@ -2,8 +2,8 @@ namespace blood_swift_kit_cli
 
 test "cli version, runtime, and sample schema" {
     provide { std.sys.Host, blood_swift_kit.Bridge } {
-        assert dispatch(["--version"]) == "bsk 0.10.1"
-        assert dispatch(["runtime"]).contains("2561")
+        assert dispatch(["--version"]) == "bsk 0.10.2"
+        assert dispatch(["runtime"]).contains("2562")
         let sample = dispatch(["sample-schema"])
         assert sample.contains("my_app_register_views")
         assert sample.contains("AppViewState")

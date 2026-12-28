@@ -108,6 +108,12 @@ public func bsk_open_folder(_ titlePtr: UnsafePointer<UInt8>?, _ titleLen: Int) 
     }
 }
 
+/// Alias for `bsk_open_folder` (`NSOpenPanel` directory chooser).
+@_cdecl("bsk_open_dir")
+public func bsk_open_dir(_ titlePtr: UnsafePointer<UInt8>?, _ titleLen: Int) -> UInt64 {
+    bsk_open_folder(titlePtr, titleLen)
+}
+
 /// Native macOS text input prompt dialog (`NSAlert` with embedded `NSTextField`).
 @_cdecl("bsk_prompt")
 public func bsk_prompt(

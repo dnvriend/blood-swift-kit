@@ -1,6 +1,6 @@
 Package {
     name: "blood_swift_kit"
-    version: "0.10.1"
+    version: "0.10.2"
     src: "src"
     caps: []
     test_caps: []
@@ -18,6 +18,7 @@ Package {
             "bsk_open_file",
             "bsk_save_file",
             "bsk_open_folder",
+            "bsk_open_dir",
             "bsk_alert",
             "bsk_prompt",
             "bsk_clipboard_set",
@@ -50,6 +51,13 @@ Package {
             "bsk_surface_drawable_size",
             "bsk_surface_set_tick",
             "bsk_surface_poll_event",
+            "bsk_audio_load",
+            "bsk_audio_play",
+            "bsk_audio_pause",
+            "bsk_audio_seek",
+            "bsk_audio_time",
+            "bsk_audio_set_volume",
+            "bsk_audio_stop",
         ]
         macos: Link {
             lib_dirs: ["lib"]
@@ -57,6 +65,7 @@ Package {
             ld_flags: ["-L/usr/lib/swift"]
             frameworks: [
                 "AppKit",
+                "AVFoundation",
                 "Foundation",
                 "SwiftUI",
                 "Charts",

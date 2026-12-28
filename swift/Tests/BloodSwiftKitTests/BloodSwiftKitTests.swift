@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.10.1")
+    @Test("Version returns packed 0.10.2")
     func versionCheck() {
-        #expect(bsk_version() == 0x000A01)
+        #expect(bsk_version() == 0x000A02)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -537,5 +537,59 @@ struct BloodSwiftKitTests {
 
         bsk_set_poll_ms(0)
         #expect(host.nextPollDeadline == nil)
+    }
+
+    @Test("AVAudioPlayer loads temp WAV, seeks, sets volume, and stops cleanly over cdecl")
+    @MainActor
+    func audioPlayerLoadSeekVolumeStop() throws {
+        // Synthesize a minimal valid 0.5s 16-bit PCM mono 44.1 kHz WAV in temp dir
+        let sampleRate: UInt32 = 44100
+        let numSamples: UInt32 = sampleRate / 2
+        let dataBytes: UInt32 = numSamples * 2
+        var wav = Data()
+        func appendLE32(_ v: UInt32) { var x = v.littleEndian; wav.append(Data(bytes: &x, count: 4)) }
+        func appendLE16(_ v: UInt16) { var x = v.littleEndian; wav.append(Data(bytes: &x, count: 2)) }
+        wav.append(Data("RIFF".utf8))
+        appendLE32(36 + dataBytes)
+        wav.append(Data("WAVE".utf8))
+        wav.append(Data("fmt ".utf8))
+        appendLE32(16)
+        appendLE16(1) // PCM
+        appendLE16(1) // mono
+        appendLE32(sampleRate)
+        appendLE32(sampleRate * 2)
+        appendLE16(2)
+        appendLE16(16)
+        wav.append(Data("data".utf8))
+        appendLE32(dataBytes)
+        wav.append(Data(count: Int(dataBytes))) // silence
+
+        let tmpWav = NSTemporaryDirectory() + "bsk_audio_test_\(UUID().uuidString).wav"
+        try wav.write(to: URL(fileURLWithPath: tmpWav))
+        defer { try? FileManager.default.removeItem(atPath: tmpWav) }
+
+        bsk_audio_stop()
+        #expect(bsk_audio_time() < 0.0)
+
+        let pathBytes = Array(tmpWav.utf8)
+        let dur = pathBytes.withUnsafeBufferPointer { bsk_audio_load($0.baseAddress, $0.count) }
+        #expect(dur > 0.45 && dur < 0.55)
+
+        bsk_audio_set_volume(0.0)
+        bsk_audio_seek(0.25)
+        let tSeek = bsk_audio_time()
+        #expect(abs(tSeek - 0.25) < 0.05)
+
+        _ = bsk_audio_play(0.10)
+        bsk_audio_pause()
+        #expect(bsk_audio_time() >= 0.0)
+
+        bsk_audio_stop()
+        #expect(bsk_audio_time() < 0.0)
+
+        // Missing file fails cleanly with -1.0
+        let bad = Array("/nonexistent/bsk_missing.wav".utf8)
+        let badDur = bad.withUnsafeBufferPointer { bsk_audio_load($0.baseAddress, $0.count) }
+        #expect(badDur < 0.0)
     }
 }

@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.10.1 over cdecl" {
+test "runtime version matches 0.10.2 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000A01u32
+        assert runtime_version() == 0x000A02u32
         assert !capture_screenshot("")
     }
 }
@@ -275,5 +275,24 @@ test "metal_viewport and metal_surface nodes and flat cdecl Metal 3 pipeline" {
         assert surface_drawable_size("unmounted").is_none()
         surface_set_tick("unmounted", 0u32)
         assert surface_poll_event("unmounted").is_none()
+    }
+}
+
+test "AVAudioPlayer wrappers and open_dir symbol link cleanly over cdecl" {
+    provide { Bridge } {
+        audio_stop()
+        assert audio_time() < 0.0
+        assert audio_load("/nonexistent/missing_audio.wav") < 0.0
+        assert !audio_play(0.0)
+        audio_set_volume(0.5f32)
+        audio_seek(0.25)
+        audio_pause()
+        audio_stop()
+        assert audio_time() < 0.0
+        // Keep `open_dir` referenced without opening a modal NSOpenPanel during headless tests
+        let never = audio_time() > 1e9
+        if never {
+            let _ = open_dir("Open Episode Folder")
+        }
     }
 }

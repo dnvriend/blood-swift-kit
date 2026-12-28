@@ -1,0 +1,38 @@
+/// Native macOS AVFoundation (`AVAudioPlayer`) timeline-synchronized audio playback wrappers.
+namespace blood_swift_kit
+
+/// Load an audio file (`.wav`, `.m4a`, `.mp3`, etc.) and prepare it for instant playback.
+/// Returns duration in seconds (`>= 0.0`), or `-1.0` if loading failed.
+pub fn audio_load(path: str) -> f64 needs { Bridge } {
+    Bridge.audio_load(std.bytes.of_str(path))
+}
+
+/// Seek cleanly to `at_sec` and start audio playback. Returns `true` if started.
+pub fn audio_play(at_sec: f64) -> bool needs { Bridge } {
+    Bridge.audio_play(at_sec) != 0u8
+}
+
+/// Pause audio playback without unloading the track.
+pub fn audio_pause() -> () needs { Bridge } {
+    Bridge.audio_pause()
+}
+
+/// Seek cleanly to `sec` seconds (works whether paused or playing).
+pub fn audio_seek(sec: f64) -> () needs { Bridge } {
+    Bridge.audio_seek(sec)
+}
+
+/// Return current playback position in seconds, or `-1.0` if no audio is loaded.
+pub fn audio_time() -> f64 needs { Bridge } {
+    Bridge.audio_time()
+}
+
+/// Set playback volume (`0.0` = muted .. `1.0` = full).
+pub fn audio_set_volume(vol: f32) -> () needs { Bridge } {
+    Bridge.audio_set_volume(vol)
+}
+
+/// Stop playback and unload the active audio player.
+pub fn audio_stop() -> () needs { Bridge } {
+    Bridge.audio_stop()
+}
