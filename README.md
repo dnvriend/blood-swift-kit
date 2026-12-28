@@ -1,12 +1,10 @@
+# BloodSwiftKit
+
+BloodSwiftKit is a native macOS GUI library for building desktop applications, inspectors, code editors, DAWs, and hardware-accelerated 2D/3D Metal viewports. Built for [Blood](https://blood-lang.org) developers and visual RAD builders such as Visual Blood, it delivers native Apple desktop interfaces without `.m` Objective-C glue, `.swift` view files in consuming repos, or untyped dictionary bridges. Application state, typed messages, layout trees, and event handling are written 100% in pure Blood `0.0.25` and bridged over a thin `@_cdecl` Swift staticlib (`libBloodSwiftKit.a`) to SwiftUI, AppKit, and Metal with zero Objective-C and least-privilege capabilities.
+
 <div align="center">
   <img alt="BloodSwiftKit — Zero-Swift, Zero-ObjC Native SwiftUI for Blood on macOS" src="docs/media/hero.png" width="100%">
 </div>
-
-# BloodSwiftKit
-
-**Zero-Swift, zero-Objective-C native SwiftUI for [Blood](https://blood-lang.org) on macOS.**
-
-BloodSwiftKit eliminates `.m` Objective-C glue, `.swift` view files in consuming Blood apps, manual `next_event`/`read_event` byte-buffer polling, and untyped `NSDictionary` / `[String: Any]` dictionaries when building native macOS apps in Blood.
 
 ## Architecture
 
@@ -73,11 +71,22 @@ let play_btn = blood_swift_kit.with_cursor(
 
 ## Quickstart
 
+Requires Blood `0.0.25` (pinned in [`workspace.blood`](workspace.blood)) on macOS (Apple Silicon / Xcode Command Line Tools).
+
 ```sh
 make pipeline       # doctor -> swift-lib -> swift-test -> lock -> check -> lint -> quality -> test -> build -> dist -> dist-verify -> security
 make run-demo       # launch the 100% pure-Blood native SwiftUI demo app
 make run-cli        # run the bsk CLI
 make media-stills   # regenerate docs/media/{hero,architecture,og-social}.png via Bloodshot
+```
+
+Direct Blood workspace commands (after `make swift-lib`):
+
+```sh
+blood check --all-errors --format=compact   # typecheck, ownership, and capability audit across pkg/ and apps/
+blood test --guard                          # run Blood unit & cdecl bridge tests with overflow/underflow guards
+blood run blood_swift_kit_demo.main         # launch the native SwiftUI demo app
+blood run blood_swift_kit_cli.main -- --version
 ```
 
 ## Using BloodSwiftKit in Your Blood App
