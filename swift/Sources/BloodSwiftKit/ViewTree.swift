@@ -89,6 +89,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     public var min_height: Double
     public var appearance: String
     public var control_size: String
+    public var capture_keys: Bool
     public var menus: [BSKMenu]
     public var status_item: BSKStatusItem?
     public var sheet: BSKNode?
@@ -104,6 +105,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         min_height: Double = 420,
         appearance: String = "dark",
         control_size: String = "regular",
+        capture_keys: Bool = false,
         menus: [BSKMenu] = [],
         status_item: BSKStatusItem? = nil,
         sheet: BSKNode? = nil,
@@ -118,6 +120,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.min_height = min_height
         self.appearance = appearance
         self.control_size = control_size
+        self.capture_keys = capture_keys
         self.menus = menus
         self.status_item = status_item
         self.sheet = sheet
@@ -126,7 +129,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app_name, title, width, height, min_width, min_height, appearance, control_size
+        case app_name, title, width, height, min_width, min_height, appearance, control_size, capture_keys
         case menus, status_item, sheet, panels, root
     }
 
@@ -140,6 +143,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.min_height = try c.decodeIfPresent(Double.self, forKey: .min_height) ?? 420
         self.appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
         self.control_size = try c.decodeIfPresent(String.self, forKey: .control_size) ?? "regular"
+        self.capture_keys = try c.decodeIfPresent(Bool.self, forKey: .capture_keys) ?? false
         self.menus = try c.decodeIfPresent([BSKMenu].self, forKey: .menus) ?? []
         self.status_item = try c.decodeIfPresent(BSKStatusItem.self, forKey: .status_item)
         self.sheet = try c.decodeIfPresent(BSKNode.self, forKey: .sheet)

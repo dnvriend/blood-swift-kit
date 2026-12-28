@@ -34,6 +34,7 @@ public final class BSKTreeHandler: BSKAppHandler {
         if let decoded = try? BSKWire.decode(BSKWindow.self, from: data) {
             store.state = decoded
             window.title = decoded.title
+            BSKHost.shared.captureKeys = decoded.capture_keys
             BSKHost.shared.syncAppearance(decoded.appearance)
             if !decoded.menus.isEmpty {
                 BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)

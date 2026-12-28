@@ -52,6 +52,7 @@ pub struct Window {
     pub min_height: f64 = 420.0
     pub appearance: str = "dark"
     pub control_size: str = "regular"
+    pub capture_keys: bool = false
     pub menus: Vec<Menu> = []
     pub status_item: Option<StatusItem> = .None
     pub sheet: Option<Node> = .None
@@ -207,7 +208,7 @@ pub fn canvas_ex(w: f64, h: f64, grid_step: f64, show_grid: bool, zoom_pct: i64,
     }
 }
 
-/// Framed Delphi-style form designer canvas with window title bar, 8 selection handles, snap-to-grid, and zoom.
+/// Framed Blood form designer canvas with window title bar, 8 selection handles, snap-to-grid, and zoom.
 pub fn canvas_form(form_id: str, form_title: str, w: f64, h: f64, grid_step: f64, show_grid: bool, zoom_pct: i64, selected: str, action: str, children: Vec<Node>) -> Node {
     Node {
         kind: "canvas",
@@ -237,7 +238,7 @@ pub fn quick_button(sf_symbol: str, tooltip: str, tint: str, action: str, value:
     }
 }
 
-/// Compact Delphi-style top or bottom tab strip (`placement`: `"top"` or `"bottom"`).
+/// Compact Blood top or bottom tab strip (`placement`: `"top"` or `"bottom"`).
 pub fn tab_strip(items: Vec<str>, icons: Vec<str>, selected: str, placement: str, action: str) -> Node {
     Node {
         kind: "tab_strip",

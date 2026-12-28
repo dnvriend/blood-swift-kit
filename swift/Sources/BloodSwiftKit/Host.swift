@@ -126,6 +126,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public let queue = BSKEventQueue()
     public var updating = false
     public var closed = false
+    public var captureKeys = false
     public var pollIntervalMs: UInt64 = 300
     private var nextPollDeadline: Date?
     private var installedMenus: [BSKMenu] = []
@@ -338,11 +339,57 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     inMode: .default,
                     dequeue: true
                 ) {
+                    if captureKeys && event.type == .keyDown && handleCapturedKeyDown(event) {
+                        return
+                    }
                     NSApp.sendEvent(event)
                 }
             }
         }
         return closed ? 0 : queue.peekLength()
+    }
+
+    private func handleCapturedKeyDown(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        // Always let Command shortcuts go through native macOS NSMenu handling.
+        if flags.contains(.command) {
+            return false
+        }
+        let responder = window?.firstResponder
+        let inTextInput = (responder is NSTextView) || (responder is NSTextField)
+        let keyName = mapKeyDownName(event)
+        guard !keyName.isEmpty else { return false }
+        // When typing inside a text field (e.g. fuzzy sample search), only intercept Escape or Ctrl combos.
+        if inTextInput {
+            if keyName != "Escape" && !flags.contains(.control) {
+                return false
+            }
+        }
+        var modBits: Int64 = 0
+        if flags.contains(.shift) { modBits |= 1 }
+        if flags.contains(.control) { modBits |= 2 }
+        if flags.contains(.option) { modBits |= 4 }
+        queue.pushEvent(BSKEvent(action: "key_down", value: keyName, number: modBits))
+        return true
+    }
+
+    private func mapKeyDownName(_ event: NSEvent) -> String {
+        switch event.keyCode {
+        case 49: return "Space"
+        case 36, 76: return "Return"
+        case 48: return "Tab"
+        case 53: return "Escape"
+        case 51: return "Backspace"
+        case 123: return "ArrowLeft"
+        case 124: return "ArrowRight"
+        case 125: return "ArrowDown"
+        case 126: return "ArrowUp"
+        default:
+            if let chars = event.characters, !chars.isEmpty {
+                return chars
+            }
+            return event.charactersIgnoringModifiers ?? ""
+        }
     }
 
     public func closeWindow() {
@@ -360,6 +407,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         queue.clear()
         updating = false
         closed = false
+        captureKeys = false
         nextPollDeadline = nil
         installedMenus = []
         menuBindings = [:]

@@ -138,7 +138,7 @@ struct BloodSwiftKitTests {
         #expect(bright > 200, "Expected visible syntax-highlighted text pixels to the right of the ruler gutter, got \(bright)")
     }
 
-    @Test("BSKCodeTextView completes 2-level Delphi form objects, typed control properties, and methods")
+    @Test("BSKCodeTextView completes 2-level Blood form objects, typed control properties, and methods")
     @MainActor
     func codeEditorCompletions() throws {
         let tv = BSKCodeTextView(usingTextLayoutManager: false)
@@ -212,5 +212,40 @@ struct BloodSwiftKitTests {
         tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
         tv.paste(nil)
         #expect(tv.string == "blood worldhello ")
+    }
+
+    @Test("BSKWindow capture_keys round-trip and BSKDrawView renders wave/polyline/text ops")
+    @MainActor
+    func captureKeysAndDrawViewWave() throws {
+        BSKHost.shared.resetForTesting()
+        let cmds = """
+        [
+          {"op":"rect","x":0,"y":0,"w":400,"h":120,"color":"#11151C"},
+          {"op":"wave","x":10,"y":10,"w":380,"h":60,"color":"#38BDF8","samples":[0.2,0.8,0.5,0.95,0.4,0.7]},
+          {"op":"polyline","x":10,"y":75,"w":380,"h":35,"color":"#F59E0B","line_width":2.0,"samples":[-0.8,0.0,0.8,-0.5,0.6]},
+          {"op":"line","x":200,"y":0,"x2":200,"y2":120,"color":"#F59E0B","line_width":2.0},
+          {"op":"text","x":12,"y":6,"text":"TAKT 124 BPM","color":"#FFFFFF","size":12,"bold":true,"mono":true}
+        ]
+        """
+        let win = BSKWindow(
+            app_name: "DrawWaveTest",
+            title: "DrawWaveTest",
+            width: 440,
+            height: 180,
+            appearance: "dark",
+            capture_keys: true,
+            root: BSKNode(kind: "draw_view", text: cmds, action: "wave_click", w: 400, h: 120)
+        )
+        let data = BSKWire.encode(win)
+        let decoded = try BSKWire.decode(BSKWindow.self, from: data)
+        #expect(decoded.capture_keys == true)
+
+        BSKHost.shared.register(BSKTreeHandler(initial: win))
+        BSKHost.shared.present(data: data)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+        #expect(BSKHost.shared.captureKeys == true)
+
+        BSKHost.shared.closeWindow()
+        BSKHost.shared.resetForTesting()
     }
 }

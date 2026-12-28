@@ -330,7 +330,7 @@ enum BSKColors {
     }
 }
 
-/// Compact native macOS toolbar icon button with hover highlight and tooltip (Delphi/Xcode style).
+/// Compact native macOS toolbar icon button with hover highlight and tooltip (Blood/Xcode style).
 struct BSKQuickButtonView: View {
     let node: BSKNode
     let action: String
@@ -358,7 +358,7 @@ struct BSKQuickButtonView: View {
     }
 }
 
-/// Compact Delphi-style top or bottom tab strip with active accent bar and optional SF Symbols.
+/// Compact Blood top or bottom tab strip with active accent bar and optional SF Symbols.
 struct BSKTabStripView: View {
     let node: BSKNode
     let action: String
@@ -451,13 +451,22 @@ private struct BSKDrawCmd: Decodable {
     var line_width: Double?
     var text: String?
     var step: Double?
+    var size: Double?
+    var bold: Bool?
+    var mono: Bool?
+    var align: String?
+    var alpha: Double?
+    var samples: [Double]?
 }
 
 /// Tier-2 custom 2D vector widget rendered natively on SwiftUI Canvas from Blood JSON draw commands.
+/// Supports click (`number = 0`), drag (`number = 1`), release (`number = 2`), and Shift+click (`+10`).
 struct BSKDrawView: View {
     let node: BSKNode
     let action: String
     let store: BSKStore<BSKWindow>
+    @State private var isDragging = false
+    @State private var lastPoint: CGPoint? = nil
 
     private var commands: [BSKDrawCmd] {
         guard let data = node.text.data(using: .utf8),
@@ -467,10 +476,19 @@ struct BSKDrawView: View {
         return decoded
     }
 
+    private func sendMouse(_ phase: Int64, at pt: CGPoint) {
+        guard !action.isEmpty else { return }
+        let shiftFlag: Int64 = NSEvent.modifierFlags.contains(.shift) ? 10 : 0
+        let x = Int(pt.x.rounded())
+        let y = Int(pt.y.rounded())
+        store.send(action, value: "\(x):\(y)", number: phase + shiftFlag)
+    }
+
     var body: some View {
         Canvas { ctx, size in
             for cmd in commands {
-                let color = BSKColors.resolve(cmd.color ?? "accent") ?? .accentColor
+                let baseColor = BSKColors.resolve(cmd.color ?? "accent") ?? .accentColor
+                let color = cmd.alpha.map { baseColor.opacity($0) } ?? baseColor
                 let lw = CGFloat(cmd.line_width ?? 1.0)
                 switch cmd.op {
                 case "rect":
@@ -514,9 +532,70 @@ struct BSKDrawView: View {
                         gx += step
                     }
                     ctx.fill(dots, with: .color(color))
+                case "wave":
+                    // Audacity-style symmetric peak waveform (samples in 0.0...1.0 or -1.0...1.0)
+                    if let samples = cmd.samples, !samples.isEmpty {
+                        let x0 = cmd.x ?? 0
+                        let y0 = cmd.y ?? 0
+                        let w = max(1.0, cmd.w ?? Double(size.width))
+                        let h = max(2.0, cmd.h ?? Double(size.height))
+                        let midY = y0 + h / 2.0
+                        let halfH = h * 0.46
+                        let stepX = w / Double(samples.count)
+                        var fillPath = Path()
+                        for (idx, raw) in samples.enumerated() {
+                            let amp = min(1.0, abs(raw))
+                            let bh = max(1.0, amp * halfH)
+                            let bx = x0 + Double(idx) * stepX
+                            let bw = max(1.0, stepX - 0.5)
+                            fillPath.addRect(CGRect(x: bx, y: midY - bh, width: bw, height: bh * 2.0))
+                        }
+                        ctx.fill(fillPath, with: .color(color))
+                    }
+                case "polyline":
+                    // Oscilloscope / automation curve (samples in -1.0...1.0 across x..x+w, y..y+h)
+                    if let samples = cmd.samples, samples.count >= 2 {
+                        let x0 = cmd.x ?? 0
+                        let y0 = cmd.y ?? 0
+                        let w = max(1.0, cmd.w ?? Double(size.width))
+                        let h = max(2.0, cmd.h ?? Double(size.height))
+                        let midY = y0 + h / 2.0
+                        let halfH = h * 0.44
+                        let stepX = w / Double(samples.count - 1)
+                        var path = Path()
+                        for (idx, raw) in samples.enumerated() {
+                            let clamped = max(-1.0, min(1.0, raw))
+                            let px = x0 + Double(idx) * stepX
+                            let py = midY - clamped * halfH
+                            if idx == 0 {
+                                path.move(to: CGPoint(x: px, y: py))
+                            } else {
+                                path.addLine(to: CGPoint(x: px, y: py))
+                            }
+                        }
+                        ctx.stroke(path, with: .color(color), lineWidth: lw)
+                    }
                 case "text":
                     if let s = cmd.text {
-                        ctx.draw(Text(s).font(.system(size: 11)).foregroundStyle(color), at: CGPoint(x: cmd.x ?? 0, y: cmd.y ?? 0), anchor: .topLeading)
+                        let fontSize = CGFloat(cmd.size ?? 11.0)
+                        let weight: Font.Weight = (cmd.bold == true) ? .semibold : .regular
+                        let design: Font.Design = (cmd.mono == true) ? .monospaced : .default
+                        let styled = Text(s)
+                            .font(.system(size: fontSize, weight: weight, design: design))
+                            .foregroundStyle(color)
+                        let px = cmd.x ?? 0
+                        let py = cmd.y ?? 0
+                        switch cmd.align {
+                        case "center":
+                            let cx = px + (cmd.w ?? 0) / 2.0
+                            let cy = py + (cmd.h ?? 0) / 2.0
+                            ctx.draw(styled, at: CGPoint(x: cx, y: cy), anchor: .center)
+                        case "trailing":
+                            let rx = px + (cmd.w ?? 0)
+                            ctx.draw(styled, at: CGPoint(x: rx, y: py), anchor: .topTrailing)
+                        default:
+                            ctx.draw(styled, at: CGPoint(x: px, y: py), anchor: .topLeading)
+                        }
                     }
                 default:
                     break
@@ -524,11 +603,32 @@ struct BSKDrawView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { pt in
-            if !action.isEmpty {
-                store.send(action, value: "\(Int(pt.x.rounded())):\(Int(pt.y.rounded()))", number: 0)
-            }
-        }
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                .onChanged { val in
+                    let pt = val.location
+                    if !isDragging {
+                        isDragging = true
+                        lastPoint = pt
+                        sendMouse(0, at: pt)
+                    } else if let prev = lastPoint {
+                        let dx = pt.x - prev.x
+                        let dy = pt.y - prev.y
+                        if (dx * dx + dy * dy) >= 9.0 {
+                            lastPoint = pt
+                            sendMouse(1, at: pt)
+                        }
+                    }
+                }
+                .onEnded { val in
+                    let wasDragging = isDragging
+                    isDragging = false
+                    lastPoint = nil
+                    if wasDragging {
+                        sendMouse(2, at: val.location)
+                    }
+                }
+        )
     }
 }
 
@@ -552,7 +652,7 @@ public final class BSKWidgetRegistry {
 
 
 /// Higher-order proportional binary split container (`dock_split`) that fills 100% of available space
-/// with live draggable dividers and zero overlap (Blender / VS Code / Delphi docking model).
+/// with live draggable dividers and zero overlap (Blender / VS Code / Blood docking model).
 struct BSKDockSplitView: View {
     let node: BSKNode
     let store: BSKStore<BSKWindow>
