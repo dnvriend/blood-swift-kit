@@ -732,6 +732,13 @@ private struct BSKCanvasScrollView<Content: View>: NSViewRepresentable {
         return sv
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        CGSize(
+            width: max(260, proposal.width ?? 640),
+            height: max(200, proposal.height ?? 480)
+        )
+    }
+
     func updateNSView(_ sv: NSScrollView, context: Context) {
         sv.hasHorizontalScroller = true
         sv.hasVerticalScroller = true
