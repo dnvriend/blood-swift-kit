@@ -231,21 +231,38 @@ final class BSKCodeTextView: NSTextView {
         let prefix = ns.substring(with: safeRange)
         let matches: [String]
         if prefix.isEmpty {
-            matches = completionItems
+            // Bare Ctrl+Space: show top-level symbols & form objects (hide 2-dot deep property chains).
+            matches = completionItems.filter { item in
+                item.split(separator: ".", omittingEmptySubsequences: false).count <= 2
+            }
         } else if prefix.hasSuffix(".") {
             let low = prefix.lowercased()
-            let dotItems = completionItems.filter { $0.lowercased().hasPrefix(low) }
-            if !dotItems.isEmpty {
-                matches = dotItems
+            let directMembers = completionItems.filter { item in
+                let ilow = item.lowercased()
+                guard ilow.hasPrefix(low), ilow.count > low.count else { return false }
+                let rest = ilow.dropFirst(low.count)
+                return !rest.contains(".")
+            }
+            if !directMembers.isEmpty {
+                matches = directMembers
             } else {
                 let methodSuffixes = ["clone()", "len()", "is_empty()", "trim()", "contains(\"\")", "to_uppercase()", "to_lowercase()", "push()"]
                 matches = methodSuffixes.map { "\(prefix)\($0)" }
             }
         } else {
             let low = prefix.lowercased()
-            let pref = completionItems.filter { $0.lowercased().hasPrefix(low) }
-            let sub = completionItems.filter { !$0.lowercased().hasPrefix(low) && $0.lowercased().contains(low) }
-            matches = pref + sub
+            let targetDots = prefix.filter { $0 == "." }.count
+            let directPref = completionItems.filter { item in
+                item.lowercased().hasPrefix(low) && item.filter { $0 == "." }.count == targetDots
+            }
+            let deepPref = completionItems.filter { item in
+                item.lowercased().hasPrefix(low) && item.filter { $0 == "." }.count != targetDots
+            }
+            let sub = completionItems.filter { item in
+                !item.lowercased().hasPrefix(low) && item.lowercased().contains(low)
+                    && item.filter { $0 == "." }.count <= max(1, targetDots)
+            }
+            matches = directPref + deepPref + sub
         }
         index.pointee = 0
         return matches.isEmpty ? nil : Array(matches.prefix(32))

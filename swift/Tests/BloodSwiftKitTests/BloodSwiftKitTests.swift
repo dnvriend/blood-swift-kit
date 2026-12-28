@@ -5,9 +5,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.9.7")
+    @Test("Version returns packed 0.9.8")
     func versionCheck() {
-        #expect(bsk_version() == 0x000907)
+        #expect(bsk_version() == 0x000908)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -138,35 +138,54 @@ struct BloodSwiftKitTests {
         #expect(bright > 200, "Expected visible syntax-highlighted text pixels to the right of the ruler gutter, got \(bright)")
     }
 
-    @Test("BSKCodeTextView completes Blood identifiers, dotted modules, and methods")
+    @Test("BSKCodeTextView completes 2-level Delphi form objects, typed control properties, and methods")
     @MainActor
     func codeEditorCompletions() throws {
         let tv = BSKCodeTextView(usingTextLayoutManager: false)
         tv.completionItems = [
-            "blood_swift_kit.Window",
-            "blood_swift_kit.vstack",
+            "form",
+            "form.title",
+            "form.status",
+            "form.lbl_title",
+            "form.lbl_title.caption",
+            "form.lbl_title.visible",
+            "form.txt_input",
+            "form.txt_input.caption",
+            "form.txt_input.text",
             "on_action_click",
-            "on_input_change",
         ]
-        tv.string = "blood_swift_kit."
+
+        // Level 1: `form.` lists direct form objects only (not deep `.caption` chains)
+        tv.string = "    form."
         tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
         let r1 = tv.rangeForUserCompletion
         var idx1 = 0
         let c1 = tv.completions(forPartialWordRange: r1, indexOfSelectedItem: &idx1) ?? []
-        #expect(c1 == ["blood_swift_kit.Window", "blood_swift_kit.vstack"])
+        #expect(c1 == ["form.title", "form.status", "form.lbl_title", "form.txt_input"])
 
-        tv.string = "    on_act"
+        // Level 2: `form.lbl_title.` lists only TLabel properties
+        tv.string = "    form.lbl_title."
         tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
         let r2 = tv.rangeForUserCompletion
         var idx2 = 0
         let c2 = tv.completions(forPartialWordRange: r2, indexOfSelectedItem: &idx2) ?? []
-        #expect(c2 == ["on_action_click"])
+        #expect(c2 == ["form.lbl_title.caption", "form.lbl_title.visible"])
 
-        tv.string = "    status."
+        // Level 3: `form.lbl_title.caption.` suggests str methods
+        tv.string = "    form.lbl_title.caption."
         tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
         let r3 = tv.rangeForUserCompletion
         var idx3 = 0
         let c3 = tv.completions(forPartialWordRange: r3, indexOfSelectedItem: &idx3) ?? []
-        #expect(c3.contains("status.clone()"))
+        #expect(c3.contains("form.lbl_title.caption.clone()"))
+
+        // Bare Ctrl+Space lists form + direct objects without flooding with 2-dot properties
+        tv.string = "    "
+        tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+        let r4 = tv.rangeForUserCompletion
+        var idx4 = 0
+        let c4 = tv.completions(forPartialWordRange: r4, indexOfSelectedItem: &idx4) ?? []
+        #expect(c4.contains("form.lbl_title"))
+        #expect(!c4.contains("form.lbl_title.caption"))
     }
 }
