@@ -691,6 +691,34 @@ private struct BSKTableView: View {
     }
 }
 
+private struct BSKScrollBarConfigurator: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        configure(nsView)
+    }
+
+    private func configure(_ view: NSView) {
+        DispatchQueue.main.async {
+            var cur: NSView? = view.superview
+            while let v = cur {
+                if let sv = v as? NSScrollView {
+                    sv.hasHorizontalScroller = true
+                    sv.hasVerticalScroller = true
+                    sv.scrollerStyle = .legacy
+                    sv.autohidesScrollers = false
+                    break
+                }
+                cur = v.superview
+            }
+        }
+    }
+}
+
 private struct BSKCanvasView: View {
     let node: BSKNode
     let store: BSKStore<BSKWindow>
@@ -787,7 +815,9 @@ private struct BSKCanvasView: View {
             .scaleEffect(zoomScale, anchor: .topLeading)
             .frame(width: cw * zoomScale, height: (ch + chromeH) * zoomScale, alignment: .topLeading)
             .padding(16)
+            .background(BSKScrollBarConfigurator())
         }
+        .scrollIndicators(.visible, axes: [.horizontal, .vertical])
         .frame(minWidth: 260, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
         .background(Color(nsColor: .underPageBackgroundColor))
     }
@@ -843,7 +873,7 @@ private struct BSKCanvasItemView: View {
                 )
 
             if isSelected {
-                // 8 Delphi selection handles (corners + edge midpoints)
+                // 8 Blood selection handles (corners + edge midpoints)
                 BSKSelectionHandles(width: curW, height: curH)
                 // Interactive bottom-right resize handle
                 Rectangle()
