@@ -691,29 +691,56 @@ private struct BSKTableView: View {
     }
 }
 
-private struct BSKScrollBarConfigurator: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        configure(view)
-        return view
+private final class BSKFlippedClipView: NSClipView {
+    override var isFlipped: Bool { true }
+}
+
+private struct BSKCanvasScrollView<Content: View>: NSViewRepresentable {
+    let contentSize: CGSize
+    let content: Content
+
+    init(contentSize: CGSize, @ViewBuilder content: () -> Content) {
+        self.contentSize = contentSize
+        self.content = content()
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        configure(nsView)
+    final class Coordinator {
+        var hostingView: NSHostingView<Content>?
     }
 
-    private func configure(_ view: NSView) {
-        DispatchQueue.main.async {
-            var cur: NSView? = view.superview
-            while let v = cur {
-                if let sv = v as? NSScrollView {
-                    sv.hasHorizontalScroller = true
-                    sv.hasVerticalScroller = true
-                    sv.scrollerStyle = .legacy
-                    sv.autohidesScrollers = false
-                    break
-                }
-                cur = v.superview
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let sv = NSScrollView(frame: .zero)
+        let clip = BSKFlippedClipView()
+        clip.drawsBackground = true
+        clip.backgroundColor = .underPageBackgroundColor
+        sv.contentView = clip
+        sv.drawsBackground = true
+        sv.backgroundColor = .underPageBackgroundColor
+        sv.hasHorizontalScroller = true
+        sv.hasVerticalScroller = true
+        sv.scrollerStyle = .legacy
+        sv.autohidesScrollers = false
+        sv.horizontalScrollElasticity = .automatic
+        sv.verticalScrollElasticity = .automatic
+
+        let host = NSHostingView(rootView: content)
+        host.frame = NSRect(origin: .zero, size: contentSize)
+        sv.documentView = host
+        context.coordinator.hostingView = host
+        return sv
+    }
+
+    func updateNSView(_ sv: NSScrollView, context: Context) {
+        sv.hasHorizontalScroller = true
+        sv.hasVerticalScroller = true
+        sv.scrollerStyle = .legacy
+        sv.autohidesScrollers = false
+        if let host = context.coordinator.hostingView {
+            host.rootView = content
+            if host.frame.size != contentSize {
+                host.frame = NSRect(origin: .zero, size: contentSize)
             }
         }
     }
@@ -736,7 +763,10 @@ private struct BSKCanvasView: View {
         let ch = max(240, CGFloat(node.h))
         let hasChrome = !node.label.isEmpty
         let chromeH: CGFloat = hasChrome ? 28 : 0
-        ScrollView([.horizontal, .vertical]) {
+        let pad: CGFloat = 16
+        let scaledW = cw * zoomScale
+        let scaledH = (ch + chromeH) * zoomScale
+        BSKCanvasScrollView(contentSize: CGSize(width: scaledW + pad * 2, height: scaledH + pad * 2)) {
             VStack(spacing: 0) {
                 if hasChrome {
                     HStack(spacing: 6) {
@@ -813,11 +843,9 @@ private struct BSKCanvasView: View {
             )
             .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
             .scaleEffect(zoomScale, anchor: .topLeading)
-            .frame(width: cw * zoomScale, height: (ch + chromeH) * zoomScale, alignment: .topLeading)
-            .padding(16)
-            .background(BSKScrollBarConfigurator())
+            .frame(width: scaledW, height: scaledH, alignment: .topLeading)
+            .padding(pad)
         }
-        .scrollIndicators(.visible, axes: [.horizontal, .vertical])
         .frame(minWidth: 260, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
         .background(Color(nsColor: .underPageBackgroundColor))
     }
