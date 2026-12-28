@@ -127,8 +127,16 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public var updating = false
     public var closed = false
     public var captureKeys = false
-    public var pollIntervalMs: UInt64 = 300
-    private var nextPollDeadline: Date?
+    public var pollIntervalMs: UInt64 = 300 {
+        didSet {
+            if pollIntervalMs != oldValue {
+                nextPollDeadline = pollIntervalMs > 0
+                    ? Date(timeIntervalSinceNow: Double(pollIntervalMs) / 1000.0)
+                    : nil
+            }
+        }
+    }
+    internal var nextPollDeadline: Date?
     private var installedMenus: [BSKMenu] = []
     private var menuBindings: [Int: BSKMenuItem] = [:]
     private var statusItem: NSStatusItem?
@@ -343,8 +351,9 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func pumpNextEvent() -> UInt64 {
         let interval = pollIntervalMs > 0 ? Double(pollIntervalMs) / 1000.0 : 60.0
-        if nextPollDeadline == nil {
-            nextPollDeadline = Date(timeIntervalSinceNow: interval)
+        let maxDeadline = Date(timeIntervalSinceNow: interval)
+        if nextPollDeadline == nil || (nextPollDeadline! > maxDeadline) {
+            nextPollDeadline = maxDeadline
         }
         while !closed && queue.isEmpty {
             autoreleasepool {

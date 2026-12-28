@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.10.0 over cdecl" {
+test "runtime version matches 0.10.1 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000A00u32
+        assert runtime_version() == 0x000A01u32
         assert !capture_screenshot("")
     }
 }

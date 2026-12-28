@@ -4,11 +4,11 @@ import SwiftUI
 import Testing
 @testable import BloodSwiftKit
 
-@Suite("BloodSwiftKit Runtime")
+@Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.10.0")
+    @Test("Version returns packed 0.10.1")
     func versionCheck() {
-        #expect(bsk_version() == 0x000A00)
+        #expect(bsk_version() == 0x000A01)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -520,5 +520,22 @@ struct BloodSwiftKitTests {
         #expect(view.nsViewPointer != 0)
         #expect(view.metalLayerPointer != 0)
         #expect(BSKMetalSurfaceRegistry.shared.view(id: "test_surface") === view)
+    }
+
+    @Test("Changing pollIntervalMs from 0 to 16 immediately resets stale 60s poll deadline")
+    @MainActor
+    func pollIntervalDeadlineReset() {
+        let host = BSKHost.shared
+        let prev = host.pollIntervalMs
+        defer { host.pollIntervalMs = prev }
+
+        host.pollIntervalMs = 0
+        host.nextPollDeadline = Date(timeIntervalSinceNow: 60.0)
+        bsk_set_poll_ms(16)
+        let remaining = host.nextPollDeadline?.timeIntervalSinceNow ?? 99.0
+        #expect(remaining <= 0.1, "Expected poll deadline to clamp immediately to ~16ms, got \(remaining)s")
+
+        bsk_set_poll_ms(0)
+        #expect(host.nextPollDeadline == nil)
     }
 }
