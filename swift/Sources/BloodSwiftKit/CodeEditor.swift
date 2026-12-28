@@ -59,6 +59,7 @@ final class BSKLineNumberRulerView: NSRulerView {
         super.init(scrollView: scrollView, orientation: .verticalRuler)
         self.clientView = textView
         self.ruleThickness = 52
+        self.clipsToBounds = true
     }
 
     required init(coder: NSCoder) {
@@ -70,13 +71,16 @@ final class BSKLineNumberRulerView: NSRulerView {
               let lm = tv.layoutManager,
               let tc = tv.textContainer else { return }
 
+        let drawRect = rect.intersection(bounds)
+        guard !drawRect.isEmpty else { return }
+
         NSColor.controlBackgroundColor.setFill()
-        rect.fill()
+        drawRect.fill()
 
         NSColor.separatorColor.setStroke()
         let border = NSBezierPath()
-        border.move(to: NSPoint(x: bounds.maxX - 0.5, y: rect.minY))
-        border.line(to: NSPoint(x: bounds.maxX - 0.5, y: rect.maxY))
+        border.move(to: NSPoint(x: bounds.maxX - 0.5, y: drawRect.minY))
+        border.line(to: NSPoint(x: bounds.maxX - 0.5, y: drawRect.maxY))
         border.lineWidth = 1.0
         border.stroke()
 
@@ -203,24 +207,54 @@ final class BSKCodeTextView: NSTextView {
         }
     }
 
+    override var rangeForUserCompletion: NSRange {
+        let sel = selectedRange()
+        guard sel.length == 0 else { return sel }
+        let ns = string as NSString
+        var start = min(sel.location, ns.length)
+        while start > 0 {
+            let ch = ns.character(at: start - 1)
+            let isWord = (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122)
+                || (ch >= 48 && ch <= 57) || ch == 95 || ch == 46
+            if !isWord { break }
+            start -= 1
+        }
+        return NSRange(location: start, length: sel.location - start)
+    }
+
     override func completions(
         forPartialWordRange charRange: NSRange,
         indexOfSelectedItem index: UnsafeMutablePointer<Int>
     ) -> [String]? {
-        let prefix = (string as NSString).substring(with: charRange)
+        let ns = string as NSString
+        let safeRange = NSIntersectionRange(charRange, NSRange(location: 0, length: ns.length))
+        let prefix = ns.substring(with: safeRange)
         let matches: [String]
         if prefix.isEmpty {
             matches = completionItems
+        } else if prefix.hasSuffix(".") {
+            let low = prefix.lowercased()
+            let dotItems = completionItems.filter { $0.lowercased().hasPrefix(low) }
+            if !dotItems.isEmpty {
+                matches = dotItems
+            } else {
+                let methodSuffixes = ["clone()", "len()", "is_empty()", "trim()", "contains(\"\")", "to_uppercase()", "to_lowercase()", "push()"]
+                matches = methodSuffixes.map { "\(prefix)\($0)" }
+            }
         } else {
             let low = prefix.lowercased()
-            matches = completionItems.filter { $0.lowercased().hasPrefix(low) || $0.lowercased().contains(low) }
+            let pref = completionItems.filter { $0.lowercased().hasPrefix(low) }
+            let sub = completionItems.filter { !$0.lowercased().hasPrefix(low) && $0.lowercased().contains(low) }
+            matches = pref + sub
         }
         index.pointee = 0
         return matches.isEmpty ? nil : Array(matches.prefix(32))
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) && event.charactersIgnoringModifiers == " " {
+        let isCtrlSpace = event.modifierFlags.contains(.control)
+            && (event.keyCode == 49 || event.charactersIgnoringModifiers == " ")
+        if isCtrlSpace || event.keyCode == 53 { // Ctrl+Space or Esc
             complete(nil)
             return
         }
@@ -230,7 +264,9 @@ final class BSKCodeTextView: NSTextView {
         }
         super.keyDown(with: event)
         if event.characters == "." && !completionItems.isEmpty {
-            complete(nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.complete(nil)
+            }
         }
     }
 }
@@ -383,7 +419,8 @@ final class BSKCodeScrollView: NSScrollView {
     override func layout() {
         super.layout()
         if let tv = documentView as? NSTextView {
-            let w = max(200, contentSize.width)
+            let rulerW: CGFloat = (hasVerticalRuler && rulersVisible) ? (verticalRulerView?.ruleThickness ?? 0) : 0
+            let w = max(200, contentSize.width - rulerW)
             let h = max(200, contentSize.height)
             if abs(tv.frame.width - w) > 1 || tv.frame.height < h {
                 tv.frame = NSRect(x: 0, y: 0, width: w, height: max(tv.frame.height, h))
@@ -409,6 +446,8 @@ struct BSKCodeEditorView: NSViewRepresentable {
         var isApplyingFromModel = false
         var lastCursorLine: Int = 0
         var lastDiagnostics: [BSKDiagnostic] = []
+        var lastHighlightedText: String = ""
+        var lastHighlightedDiags: [BSKDiagnostic] = []
 
         init(_ parent: BSKCodeEditorView) {
             self.parent = parent
@@ -416,11 +455,13 @@ struct BSKCodeEditorView: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard !isApplyingFromModel, let tv = textView else { return }
+            let text = tv.string
             if let storage = tv.textStorage {
                 BSKBloodHighlighter.apply(to: storage, diagnostics: lastDiagnostics)
+                lastHighlightedText = text
+                lastHighlightedDiags = lastDiagnostics
             }
             rulerView?.needsDisplay = true
-            let text = tv.string
             if !parent.action.isEmpty {
                 let act = parent.action
                 let st = parent.store
@@ -523,20 +564,28 @@ struct BSKCodeEditorView: NSViewRepresentable {
         ruler.diagSeverityByLine = sevMap
 
         let needsTextSync = tv.string != node.text
-        context.coordinator.isApplyingFromModel = true
-        if needsTextSync {
-            let sel = tv.selectedRange()
-            tv.string = node.text
-            let clampedLoc = min(sel.location, (node.text as NSString).length)
-            tv.setSelectedRange(NSRange(location: clampedLoc, length: 0))
+        let needsHighlight = needsTextSync
+            || context.coordinator.lastHighlightedText != node.text
+            || context.coordinator.lastHighlightedDiags != node.diagnostics
+        if needsTextSync || needsHighlight {
+            context.coordinator.isApplyingFromModel = true
+            if needsTextSync {
+                let sel = tv.selectedRange()
+                tv.string = node.text
+                let clampedLoc = min(sel.location, (node.text as NSString).length)
+                tv.setSelectedRange(NSRange(location: clampedLoc, length: 0))
+            }
+            if let storage = tv.textStorage {
+                BSKBloodHighlighter.apply(to: storage, diagnostics: node.diagnostics)
+                context.coordinator.lastHighlightedText = tv.string
+                context.coordinator.lastHighlightedDiags = node.diagnostics
+            }
+            context.coordinator.isApplyingFromModel = false
         }
-        if let storage = tv.textStorage {
-            BSKBloodHighlighter.apply(to: storage, diagnostics: node.diagnostics)
-        }
-        context.coordinator.isApplyingFromModel = false
 
-        let w = max(scrollView.contentSize.width, 600)
-        let h = max(scrollView.contentSize.height, 400)
+        let rulerW: CGFloat = (scrollView.hasVerticalRuler && scrollView.rulersVisible) ? (scrollView.verticalRulerView?.ruleThickness ?? 0) : 0
+        let w = max(200, scrollView.contentSize.width - rulerW)
+        let h = max(200, scrollView.contentSize.height)
         tv.textContainer?.containerSize = NSSize(width: w, height: CGFloat.greatestFiniteMagnitude)
         if let tc = tv.textContainer {
             tv.layoutManager?.ensureLayout(for: tc)

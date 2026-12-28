@@ -1,12 +1,13 @@
+import AppKit
 import Foundation
 import Testing
 @testable import BloodSwiftKit
 
 @Suite("BloodSwiftKit Runtime")
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.9.6")
+    @Test("Version returns packed 0.9.7")
     func versionCheck() {
-        #expect(bsk_version() == 0x000906)
+        #expect(bsk_version() == 0x000907)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -85,5 +86,87 @@ struct BloodSwiftKitTests {
         let event = try BSKWire.decode(BSKEvent.self, from: Data(out))
         #expect(event == BSKEvent(action: "ping", value: "hello", number: 7))
         BSKHost.shared.resetForTesting()
+    }
+
+    @Test("BSKCodeEditorView renders syntax-highlighted code without ruler occlusion")
+    @MainActor
+    func codeEditorRendersVisibleText() throws {
+        BSKHost.shared.resetForTesting()
+        let code = "namespace rad_Form1_unit\n\npub fn on_action_click(mut status: str) -> str {\n    \"Clicked btn_action\"\n}\n"
+        let win = BSKWindow(
+            app_name: "EditorTest",
+            title: "EditorTest",
+            appearance: "dark",
+            root: BSKNode(
+                kind: "vstack",
+                style: "expand",
+                children: [
+                    BSKNode(kind: "code_editor", text: code, action: "code_edit", style: "expand"),
+                ]
+            )
+        )
+        let data = BSKWire.encode(win)
+        BSKHost.shared.register(BSKTreeHandler(initial: win))
+        BSKHost.shared.present(data: data)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+
+        guard let content = BSKHost.shared.window?.contentView,
+              let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+            BSKHost.shared.closeWindow()
+            Issue.record("Failed to create bitmapImageRep for code editor window")
+            return
+        }
+        content.cacheDisplay(in: content.bounds, to: rep)
+
+        // Scan to the right of the 52pt (104px @2x) ruler gutter for bright syntax-highlighted glyphs.
+        let scale = max(1, Int(round(CGFloat(rep.pixelsWide) / max(1, content.bounds.width))))
+        let startX = 60 * scale
+        let endX = min(rep.pixelsWide, 420 * scale)
+        let endY = min(rep.pixelsHigh, 120 * scale)
+        var bright = 0
+        for y in 0..<endY {
+            for x in startX..<endX {
+                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                    if c.redComponent > 0.35 || c.greenComponent > 0.35 || c.blueComponent > 0.35 {
+                        bright += 1
+                    }
+                }
+            }
+        }
+        BSKHost.shared.closeWindow()
+        BSKHost.shared.resetForTesting()
+        #expect(bright > 200, "Expected visible syntax-highlighted text pixels to the right of the ruler gutter, got \(bright)")
+    }
+
+    @Test("BSKCodeTextView completes Blood identifiers, dotted modules, and methods")
+    @MainActor
+    func codeEditorCompletions() throws {
+        let tv = BSKCodeTextView(usingTextLayoutManager: false)
+        tv.completionItems = [
+            "blood_swift_kit.Window",
+            "blood_swift_kit.vstack",
+            "on_action_click",
+            "on_input_change",
+        ]
+        tv.string = "blood_swift_kit."
+        tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+        let r1 = tv.rangeForUserCompletion
+        var idx1 = 0
+        let c1 = tv.completions(forPartialWordRange: r1, indexOfSelectedItem: &idx1) ?? []
+        #expect(c1 == ["blood_swift_kit.Window", "blood_swift_kit.vstack"])
+
+        tv.string = "    on_act"
+        tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+        let r2 = tv.rangeForUserCompletion
+        var idx2 = 0
+        let c2 = tv.completions(forPartialWordRange: r2, indexOfSelectedItem: &idx2) ?? []
+        #expect(c2 == ["on_action_click"])
+
+        tv.string = "    status."
+        tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
+        let r3 = tv.rangeForUserCompletion
+        var idx3 = 0
+        let c3 = tv.completions(forPartialWordRange: r3, indexOfSelectedItem: &idx3) ?? []
+        #expect(c3.contains("status.clone()"))
     }
 }
