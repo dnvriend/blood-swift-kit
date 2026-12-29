@@ -1,5 +1,7 @@
 # BloodSwiftKit
 
+[![BloodPkg](https://bloodpkg.org/badge/dnvriend/blood-swift-kit.svg)](https://bloodpkg.org/pkg/dnvriend/blood-swift-kit/)
+
 BloodSwiftKit is a native macOS GUI library for building desktop applications, inspectors, code editors, DAWs, and hardware-accelerated 2D/3D Metal viewports. Built for [Blood](https://blood-lang.org) developers and visual RAD builders such as Visual Blood, it delivers native Apple desktop interfaces without `.m` Objective-C glue, `.swift` view files in consuming repos, or untyped dictionary bridges. Application state, typed messages, layout trees, and event handling are written 100% in pure Blood `0.0.25` and bridged over a thin `@_cdecl` Swift staticlib (`libBloodSwiftKit.a`) to SwiftUI, AppKit, and Metal with zero Objective-C and least-privilege capabilities.
 
 <div align="center">
