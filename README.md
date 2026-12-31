@@ -12,8 +12,9 @@ BloodSwiftKit is a native macOS GUI library for building desktop applications, i
   <img alt="BloodSwiftKit Direct ARM64 C-ABI SwiftUI Architecture" src="docs/media/architecture.png" width="100%">
 </div>
 
-- **Zero Swift & Zero Objective-C in your app repo:** Write 100% `.blood` using `blood_swift_kit.Window` and composable SwiftUI nodes (`vstack`, `hstack`, `toolbar`, `hsplit`, `vsplit`, `scroll`, `card`, `canvas`, `draw_view`, `draw_view_interactive`, `metal_viewport`, `metal_surface`, `table`, `list`, `button`, `text_field`, `search_field`, `segmented`, `text_editor`).
+- **Zero Swift & Zero Objective-C in your app repo:** Write 100% `.blood` using `blood_swift_kit.Window` and composable SwiftUI nodes (`vstack`, `hstack`, `toolbar`, `hsplit`, `vsplit`, `scroll`, `card`, `settings_group`, `pie_chart`, `log_viewer`, `canvas`, `draw_view`, `draw_view_interactive`, `metal_viewport`, `metal_surface`, `table`, `list`, `button`, `text_field`, `search_field`, `segmented`, `text_editor`).
 - **Direct ARM64 C ABI (`@_cdecl`):** `libBloodSwiftKit.a` exports `@_cdecl("bsk_*")` symbols directly — zero `.m` middleman, zero IPC overhead, one signed native macOS binary (`513 KB` demo `.app`).
+- **Menu Bar Apps, Charts, Log Viewer & System Settings (`v0.11`–`v0.13`):** Full-color Retina pie/donut `NSStatusItem` (`status_item_popover`, `pie_slice`), `NSPopover`, zero-Dock `menu_bar_only` (`LSUIElement`) mode, Swift Charts `SectorMark` (`pie_chart`), native `NSTextView` severity-highlighted `log_viewer` (`⌘F` find, `⌘C` copy, line numbers, live filter), floating `NSPanel` close delegates, and Apple System Settings grouped containers (`settings_group`).
 - **Hardware-Accelerated 2D, 3D & Audio (`v0.10.x`):** Interactive 2D vector/raster `BSKDrawView` (`minmax_wave`, `polygon`, `heatmap` spectrograms), retained Metal 3 `metal_viewport` & raw `CAMetalLayer` `metal_surface` flat C-ABI, and `AVAudioPlayer` timeline-synced playback (`audio_load`/`audio_play`/`audio_seek`/`audio_time`).
 - **Testable via Blood Capabilities:** `Bridge` is an `extern service`, so Blood app state, reducers, and UI trees run headlessly in `blood test --guard`.
 - **Built-in Codegen (`bsk` CLI):** Generate matching Blood `@derive(std.Json)` structs and Swift `Codable` structs from a single JSON schema when you also want custom Swift extensions.
@@ -97,7 +98,7 @@ Add `blood_swift_kit` to your `package.blood` — **no `ffi:` block, no `.swift`
 deps: [
     Dep {
         name: "blood_swift_kit"
-        source: .Git { url: "https://github.com/dnvriend/blood-swift-kit", tag: "v0.10.2", path: "pkg/blood_swift_kit" }
+        source: .Git { url: "https://github.com/dnvriend/blood-swift-kit", tag: "v0.13.1", path: "pkg/blood_swift_kit" }
         caps: []
         allow_ffi: true
     }

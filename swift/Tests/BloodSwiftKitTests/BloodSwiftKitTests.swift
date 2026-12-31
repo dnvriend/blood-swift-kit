@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.12.0")
+    @Test("Version returns packed 0.13.1")
     func versionCheck() {
-        #expect(bsk_version() == 0x000C00)
+        #expect(bsk_version() == 0x000D01)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -654,5 +654,24 @@ struct BloodSwiftKitTests {
         let filtered = BSKLogViewerView.buildAttributedLog(text: sample, filterText: "typeerror")
         #expect(filtered.string.contains("TypeError: bad keyword"))
         #expect(!filtered.string.contains("WARNING deprecated flag"))
+    }
+
+    @Test("BSKSettingsGroupView renders macOS System Settings grouped rows via ImageRenderer")
+    @MainActor
+    func settingsGroupViewRenders() {
+        let group = BSKNode(
+            kind: "settings_group",
+            label: "Top-Right Menu Bar",
+            children: [
+                BSKNode(kind: "picker", label: "Menu bar stat\nPrimary number shown beside pie icon.", action: "stat_chg", number: 0, items: ["Queued Jobs", "Failed Jobs"]),
+                BSKNode(kind: "toggle", label: "Show acquired GPU instance", action: "inst_chg", flag: true),
+                BSKNode(kind: "card", label: "Config file", text: "~/.config/plasma-ui/config.json"),
+            ]
+        )
+        let win = BSKWindow(app_name: "SettingsTest", title: "Config", width: 480, height: 320, appearance: "dark", root: group)
+        let store = BSKStore<BSKWindow>(initial: win)
+        let renderer = ImageRenderer(content: BSKSettingsGroupView(node: group, store: store).frame(width: 460))
+        renderer.scale = 1.0
+        #expect(renderer.cgImage != nil)
     }
 }
