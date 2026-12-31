@@ -613,6 +613,9 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Apply native macOS Light / Dark / System appearance to main window, visible popovers, and floating panels.
     public func syncAppearance(_ mode: String) {
+        if mode == currentAppearance && window?.appearance != nil {
+            return
+        }
         currentAppearance = mode
         let nsAppAppearance = resolvedNSAppearance(mode)
         window?.appearance = nsAppAppearance
@@ -631,6 +634,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Track control size for lazy status-item popovers without forcing hidden popovers to re-render.
     public func syncControlSize(_ size: String) {
+        if size == currentControlSize { return }
         currentControlSize = size
         for (_, slot) in statusSlots {
             if let pop = slot.popover, pop.isShown, slot.popoverStore.controlSize != size {

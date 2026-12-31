@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.17.0")
+    @Test("Version returns packed 0.17.1")
     func versionCheck() {
-        #expect(bsk_version() == 0x001100)
+        #expect(bsk_version() == 0x001101)
         #expect(bsk_version() == 4352)
         "silent".withCString { cstr in
             let played = bsk_play_sound(UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self), 6)

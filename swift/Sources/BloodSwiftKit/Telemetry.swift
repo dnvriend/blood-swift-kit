@@ -436,11 +436,24 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
     private var cachedSmartTempC: Int = 0
     private var cachedBluetoothDevices: [BSKBluetoothDevice] = []
 
-    // Medium-tier cache (refreshed every 2s: top processes)
+    // Medium-tier cache (refreshed every 2s: top processes, IOHID/SMC sensors; every 3s: CoreWLAN & DNS)
     private var lastProcRefreshTime: CFAbsoluteTime = 0
     private var cachedTopCpuProcs: [BSKTopProcess] = []
     private var cachedTopMemProcs: [BSKTopProcess] = []
     private var cachedTopDiskProcs: [BSKTopProcess] = []
+    private var lastWifiRefreshTime: CFAbsoluteTime = 0
+    private var cachedWifiIfaceName: String = ""
+    private var cachedWifiSsid: String = ""
+    private var cachedWifiRssi: Int = 0
+    private var cachedWifiNoise: Int = 0
+    private var cachedWifiTxRate: Double = 0
+    private var cachedWifiChannel: Int = 0
+    private var cachedWifiBand: String = ""
+    private var cachedDnsServers: [String] = []
+    private var lastSensorRefreshTime: CFAbsoluteTime = 0
+    private var cachedHidSensors: [BSKSensorReading] = []
+    private var cachedSmcSensors: [BSKSensorReading] = []
+    private var cachedSmcFans: [Int] = []
 
     // Background connectivity ping & opt-in public IP (dedicated lock, never blocks sample())
     private let netProbeLock = NSLock()
@@ -1028,32 +1041,50 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
     // MARK: - Network (getifaddrs + CoreWLAN + SystemConfiguration + Async Ping / Opt-In Public IP)
 
     private func sampleNetwork(into t: inout BSKSystemTelemetry) {
-        // CoreWLAN Wi-Fi metrics (no Location Services prompt; RSSI/Noise/TxRate/Channel work directly)
-        var wifiIfaceName = ""
-        if let wifi = CWWiFiClient.shared().interface() {
-            wifiIfaceName = wifi.interfaceName ?? ""
-            t.wifi_ssid = wifi.ssid() ?? ""
-            t.wifi_rssi = wifi.rssiValue()
-            t.wifi_noise = wifi.noiseMeasurement()
-            t.wifi_tx_rate_mbps = (wifi.transmitRate() * 10.0).rounded() / 10.0
-            if let ch = wifi.wlanChannel() {
-                t.wifi_channel = ch.channelNumber
-                switch ch.channelBand {
-                case .band2GHz: t.wifi_band = "2.4 GHz"
-                case .band5GHz: t.wifi_band = "5 GHz"
-                case .band6GHz: t.wifi_band = "6 GHz"
-                case .bandUnknown: t.wifi_band = ""
-                @unknown default: t.wifi_band = ""
+        // CoreWLAN Wi-Fi & DNS (cached 3s to avoid per-second airportd XPC churn)
+        let nowNet = CFAbsoluteTimeGetCurrent()
+        if lastWifiRefreshTime == 0 || (nowNet - lastWifiRefreshTime) >= 3.0 {
+            lastWifiRefreshTime = nowNet
+            cachedWifiIfaceName = ""
+            cachedWifiSsid = ""
+            cachedWifiRssi = 0
+            cachedWifiNoise = 0
+            cachedWifiTxRate = 0
+            cachedWifiChannel = 0
+            cachedWifiBand = ""
+            if let wifi = CWWiFiClient.shared().interface() {
+                cachedWifiIfaceName = wifi.interfaceName ?? ""
+                cachedWifiSsid = wifi.ssid() ?? ""
+                cachedWifiRssi = wifi.rssiValue()
+                cachedWifiNoise = wifi.noiseMeasurement()
+                cachedWifiTxRate = (wifi.transmitRate() * 10.0).rounded() / 10.0
+                if let ch = wifi.wlanChannel() {
+                    cachedWifiChannel = ch.channelNumber
+                    switch ch.channelBand {
+                    case .band2GHz: cachedWifiBand = "2.4 GHz"
+                    case .band5GHz: cachedWifiBand = "5 GHz"
+                    case .band6GHz: cachedWifiBand = "6 GHz"
+                    case .bandUnknown: cachedWifiBand = ""
+                    @unknown default: cachedWifiBand = ""
+                    }
                 }
             }
+            if let rawDns = SCDynamicStoreCopyValue(nil, "State:/Network/Global/DNS" as CFString),
+               let dnsDict = rawDns as? [String: Any],
+               let servers = dnsDict["ServerAddresses"] as? [String] {
+                cachedDnsServers = servers
+            } else {
+                cachedDnsServers = []
+            }
         }
-
-        // SystemConfiguration DNS resolvers
-        if let rawDns = SCDynamicStoreCopyValue(nil, "State:/Network/Global/DNS" as CFString),
-           let dnsDict = rawDns as? [String: Any],
-           let servers = dnsDict["ServerAddresses"] as? [String] {
-            t.net_dns_servers = servers
-        }
+        let wifiIfaceName = cachedWifiIfaceName
+        t.wifi_ssid = cachedWifiSsid
+        t.wifi_rssi = cachedWifiRssi
+        t.wifi_noise = cachedWifiNoise
+        t.wifi_tx_rate_mbps = cachedWifiTxRate
+        t.wifi_channel = cachedWifiChannel
+        t.wifi_band = cachedWifiBand
+        t.net_dns_servers = cachedDnsServers
 
         // Per-interface getifaddrs scan
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
@@ -1417,8 +1448,16 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         var gpuTemps: [Double] = []
         var socTemps: [Double] = []
 
-        // 1. Apple Silicon IOHID temperature sensors (PrimaryUsagePage 0xff00, PrimaryUsage 5)
-        let hidSensors = readIOHIDTemperatureSensors()
+        // 1 & 2. IOHID & AppleSMC temperature/fan sweeps (cached 2s to cut background CPU)
+        let nowSens = CFAbsoluteTimeGetCurrent()
+        if lastSensorRefreshTime == 0 || (nowSens - lastSensorRefreshTime) >= 2.0 {
+            lastSensorRefreshTime = nowSens
+            cachedHidSensors = readIOHIDTemperatureSensors()
+            let (s, f) = readSMCSensorsAndFans()
+            cachedSmcSensors = s
+            cachedSmcFans = f
+        }
+        let hidSensors = cachedHidSensors
         for r in hidSensors {
             addSensor(r)
             let upper = r.label.uppercased()
@@ -1433,8 +1472,8 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
             }
         }
 
-        // 2. Read-only AppleSMC probe for fan RPM & thermal/power sensors (M1–M4 + Intel)
-        let (smcSensors, smcFans) = readSMCSensorsAndFans()
+        let smcSensors = cachedSmcSensors
+        let smcFans = cachedSmcFans
         for r in smcSensors {
             addSensor(r)
             if r.unit == "°C" {

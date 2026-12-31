@@ -1,9 +1,9 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.17.0 over cdecl" {
+test "runtime version matches 0.17.1 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x001100u32
-        assert kit_version() == "0.17.0"
+        assert runtime_version() == 0x001101u32
+        assert kit_version() == "0.17.1"
         assert !capture_screenshot("")
     }
 }
@@ -412,7 +412,7 @@ test "v0.15.0 multi-slot status_item_widget, native telemetry JSON & login_item 
     assert encoded.contains("\"widget_top_text\":\"↓ 4.2M\"")
 
     provide { Bridge } {
-        assert runtime_version() == 4352u32
+        assert runtime_version() == 4353u32
         let raw = sys_telemetry_json()
         assert raw.contains("\"cpu_logical_cores\"")
         assert raw.contains("\"ram_total_gb\"")
