@@ -1747,3 +1747,245 @@ struct BSKLogViewerView: NSViewRepresentable {
         return out
     }
 }
+
+/// Native macOS System Settings grouped section (`kind == "settings_group"`):
+/// bold section title above a rounded grouped container with inset hairline row dividers,
+/// left-aligned labels (plus optional muted second-line subtitle via `\n`), and right-aligned
+/// switches, pop-up pickers, checkboxes, sliders, steppers, segmented controls, and value labels.
+struct BSKSettingsGroupView: View {
+    let node: BSKNode
+    let store: BSKStore<BSKWindow>
+
+    private func splitTitleAndSub(_ raw: String) -> (String, String) {
+        if let idx = raw.firstIndex(of: "\n") {
+            let t = String(raw[..<idx]).trimmingCharacters(in: .whitespaces)
+            let s = String(raw[raw.index(after: idx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (t, s)
+        }
+        return (raw, "")
+    }
+
+    @ViewBuilder
+    private func rowLabel(_ rawTitle: String, extraSub: String = "") -> some View {
+        let (title, splitSub) = splitTitleAndSub(rawTitle)
+        let sub = !splitSub.isEmpty ? splitSub : extraSub
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(.primary)
+            if !sub.isEmpty {
+                Text(sub)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func settingsRow(_ child: BSKNode) -> some View {
+        let emitAction = child.action.isEmpty ? child.id : child.action
+        switch child.kind {
+        case "toggle":
+            HStack(alignment: .center, spacing: 12) {
+                let extra = (child.text != "true" && child.text != "false") ? child.text : ""
+                rowLabel(child.label, extraSub: extra)
+                Spacer(minLength: 16)
+                Toggle("", isOn: Binding(
+                    get: { child.flag },
+                    set: { newVal in
+                        store.send(emitAction, value: newVal ? "true" : "false", number: newVal ? 1 : 0)
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+        case "checkbox":
+            HStack(alignment: .center, spacing: 12) {
+                let extra = (child.text != "true" && child.text != "false") ? child.text : ""
+                rowLabel(child.label, extraSub: extra)
+                Spacer(minLength: 16)
+                Toggle("", isOn: Binding(
+                    get: { child.flag },
+                    set: { newVal in
+                        store.send(emitAction, value: newVal ? "true" : "false", number: newVal ? 1 : 0)
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+            }
+        case "picker":
+            HStack(alignment: .center, spacing: 12) {
+                rowLabel(child.label, extraSub: child.text)
+                Spacer(minLength: 16)
+                Picker("", selection: Binding(
+                    get: { Int(child.number) },
+                    set: { idx in
+                        let val = idx >= 0 && idx < child.items.count ? child.items[idx] : ""
+                        store.send(emitAction, value: val, number: Int64(idx))
+                    }
+                )) {
+                    ForEach(child.items.indices, id: \.self) { j in
+                        Text(child.items[j]).tag(j)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+        case "segmented":
+            HStack(alignment: .center, spacing: 12) {
+                rowLabel(child.label)
+                Spacer(minLength: 16)
+                Picker("", selection: Binding(
+                    get: { Int(child.number) },
+                    set: { idx in
+                        let val = idx >= 0 && idx < child.items.count ? child.items[idx] : ""
+                        store.send(emitAction, value: val, number: Int64(idx))
+                    }
+                )) {
+                    ForEach(child.items.indices, id: \.self) { j in
+                        Text(child.items[j]).tag(j)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+        case "slider":
+            HStack(alignment: .center, spacing: 12) {
+                rowLabel(child.label)
+                Spacer(minLength: 16)
+                Slider(
+                    value: Binding(
+                        get: { Double(child.number) },
+                        set: { val in store.send(emitAction, value: "\(Int(val))", number: Int64(val)) }
+                    ),
+                    in: 0...100
+                )
+                .frame(width: 170)
+            }
+        case "stepper":
+            HStack(alignment: .center, spacing: 12) {
+                rowLabel(child.label)
+                Spacer(minLength: 16)
+                Stepper("", value: Binding(
+                    get: { Int(child.number) },
+                    set: { val in store.send(emitAction, value: "\(val)", number: Int64(val)) }
+                ), in: 0...100)
+                .labelsHidden()
+            }
+        case "text_field":
+            HStack(alignment: .center, spacing: 12) {
+                rowLabel(child.label)
+                Spacer(minLength: 16)
+                BSKTextFieldView(label: "", text: child.text, action: emitAction, store: store)
+                    .frame(width: 210)
+            }
+        case "card":
+            if child.children.isEmpty && !child.label.isEmpty && !child.text.isEmpty {
+                HStack(alignment: .center, spacing: 12) {
+                    rowLabel(child.label)
+                    Spacer(minLength: 16)
+                    Text(child.text)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .multilineTextAlignment(.trailing)
+                }
+            } else {
+                BSKNodeView(node: child, store: store)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case "heading", "label", "caption":
+            if !child.label.isEmpty && !child.text.isEmpty {
+                HStack(alignment: .center, spacing: 12) {
+                    rowLabel(child.label)
+                    Spacer(minLength: 16)
+                    Text(child.text)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .multilineTextAlignment(.trailing)
+                }
+            } else {
+                rowLabel(child.label.isEmpty ? child.text : child.label)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case "hstack":
+            HStack(alignment: .center, spacing: 12) {
+                if let first = child.children.first,
+                   (first.kind == "heading" || first.kind == "label" || first.kind == "caption"),
+                   child.children.count >= 2 {
+                    rowLabel(first.label.isEmpty ? first.text : first.label)
+                    Spacer(minLength: 16)
+                    HStack(alignment: .center, spacing: 12) {
+                        ForEach(1..<child.children.count, id: \.self) { j in
+                            BSKNodeView(node: child.children[j], store: store)
+                        }
+                    }
+                } else {
+                    BSKNodeView(node: child, store: store)
+                }
+            }
+        default:
+            BSKNodeView(node: child, store: store)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !node.label.isEmpty {
+                Text(node.label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 4)
+            }
+            if !node.text.isEmpty && node.children.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(node.text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.primary.opacity(0.09), lineWidth: 0.75)
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(node.children.indices, id: \.self) { i in
+                        settingsRow(node.children[i])
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if i < node.children.count - 1 {
+                            Divider()
+                                .opacity(0.55)
+                                .padding(.horizontal, 14)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.primary.opacity(0.09), lineWidth: 0.75)
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

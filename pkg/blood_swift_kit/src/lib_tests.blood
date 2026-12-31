@@ -338,4 +338,12 @@ test "status_item_popover, pie_slice, pie_chart, and menu_bar_only encode cleanl
     let lv_json = std.json.encode(lv)
     assert lv_json.contains("\"kind\":\"log_viewer\"")
     assert lv_json.contains("\"value\":\"boom\"")
+
+    let sg = settings_group("Top-Right Menu Bar", "", [
+        picker("Primary Stat", ["Queued", "Failed"], 0, "stat_chg"),
+        toggle("Show Instance", true, "inst_chg"),
+    ])
+    let sg_json = std.json.encode(sg)
+    assert sg_json.contains("\"kind\":\"settings_group\"")
+    assert sg_json.contains("Top-Right Menu Bar")
 }

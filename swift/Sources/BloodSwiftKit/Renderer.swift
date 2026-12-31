@@ -346,6 +346,8 @@ struct BSKNodeView: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
+        case "settings_group":
+            BSKSettingsGroupView(node: node, store: store)
         case "canvas":
             BSKCanvasView(node: node, store: store)
         case "spacer":
@@ -640,7 +642,7 @@ struct BSKNodeView: View {
     }
 }
 
-private struct BSKTextFieldView: View {
+struct BSKTextFieldView: View {
     let label: String
     let text: String
     let action: String
