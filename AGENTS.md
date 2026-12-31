@@ -1,6 +1,6 @@
 # AGENTS.md — BloodSwiftKit
 
-Zero-Objective-C, `@_cdecl`-based Swift/SwiftUI interop library & codegen kit for **Blood `0.0.25`** on macOS.
+Zero-Objective-C, `@_cdecl`-based Swift/SwiftUI interop library & codegen kit for **Blood `0.0.28`** on macOS.
 
 ## Architecture
 

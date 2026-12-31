@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.10.3")
+    @Test("Version returns packed 0.11.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000A03)
+        #expect(bsk_version() == 0x000B00)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -591,5 +591,55 @@ struct BloodSwiftKitTests {
         let bad = Array("/nonexistent/bsk_missing.wav".utf8)
         let badDur = bad.withUnsafeBufferPointer { bsk_audio_load($0.baseAddress, $0.count) }
         #expect(badDur < 0.0)
+    }
+
+    @Test("StatusItem pie icon renders colored Retina image and popover round-trips JSON")
+    @MainActor
+    func statusItemPieAndPopover() throws {
+        let slices = [
+            BSKPieSlice(label: "Running", value: 1, color: "#38BDF8"),
+            BSKPieSlice(label: "Succeeded", value: 12, color: "#22C55E"),
+            BSKPieSlice(label: "Failed", value: 5, color: "#EF4444"),
+            BSKPieSlice(label: "Cancelled", value: 5, color: "#F59E0B"),
+            BSKPieSlice(label: "Queued", value: 20, color: "#64748B"),
+        ]
+        let img = BSKHost.renderPieIcon(slices: slices, donut: false, size: 18.0)
+        #expect(img.size.width == 18.0)
+        #expect(img.size.height == 18.0)
+        #expect(img.isTemplate == false)
+        let tiff = img.tiffRepresentation
+        #expect(tiff != nil && (tiff?.count ?? 0) > 100)
+
+        let emptyImg = BSKHost.renderPieIcon(slices: [BSKPieSlice(label: "None", value: 0, color: "#22C55E")], donut: true, size: 18.0)
+        #expect(emptyImg.tiffRepresentation != nil)
+
+        let win = BSKWindow(
+            app_name: "PlasmaUI",
+            title: "PlasmaUI",
+            menu_bar_only: true,
+            status_item: BSKStatusItem(
+                title: "43 · L4",
+                tooltip: "Plasma L4",
+                items: [BSKMenuItem(title: "Quit", action: "quit")],
+                pie_slices: slices,
+                pie_donut: false,
+                popover: BSKNode(kind: "vstack", children: [
+                    BSKNode(kind: "chart", label: "Jobs", rows: [
+                        ["Running", "1", "#38BDF8"],
+                        ["Succeeded", "12", "#22C55E"],
+                    ], style: "donut"),
+                ]),
+                popover_width: 390,
+                popover_height: 500,
+                click_action: "status_click"
+            ),
+            root: BSKNode(kind: "vstack")
+        )
+        let data = BSKWire.encode(win)
+        let decoded = try BSKWire.decode(BSKWindow.self, from: data)
+        #expect(decoded == win)
+        #expect(decoded.menu_bar_only == true)
+        #expect(decoded.status_item?.pie_slices.count == 5)
+        #expect(decoded.status_item?.popover != nil)
     }
 }

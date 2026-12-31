@@ -46,18 +46,85 @@ public struct BSKMenuItem: Codable, Sendable, Equatable {
     }
 }
 
+/// One colored slice for a dynamic pie/donut icon rendered in the macOS menu bar (`NSStatusItem`).
+public struct BSKPieSlice: Codable, Sendable, Equatable {
+    public var label: String
+    public var value: Double
+    public var color: String
+
+    public init(label: String = "", value: Double = 0, color: String = "") {
+        self.label = label
+        self.value = value
+        self.color = color
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case label, value, color
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        self.value = try c.decodeIfPresent(Double.self, forKey: .value) ?? 0
+        self.color = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
+    }
+}
+
 /// Native macOS top-right menu bar icon (`NSStatusBar.system.statusItem`).
+/// Supports SF Symbols, dynamic Retina pie/donut icons (`pie_slices`), live text title,
+/// right-click/classic `NSMenu` items, and click-to-open native `NSPopover` views.
 public struct BSKStatusItem: Codable, Sendable, Equatable {
     public var symbol: String
     public var title: String
     public var tooltip: String
     public var items: [BSKMenuItem]
+    public var pie_slices: [BSKPieSlice]
+    public var pie_donut: Bool
+    public var popover: BSKNode?
+    public var popover_width: Double
+    public var popover_height: Double
+    public var click_action: String
 
-    public init(symbol: String = "", title: String = "", tooltip: String = "", items: [BSKMenuItem] = []) {
+    public init(
+        symbol: String = "",
+        title: String = "",
+        tooltip: String = "",
+        items: [BSKMenuItem] = [],
+        pie_slices: [BSKPieSlice] = [],
+        pie_donut: Bool = false,
+        popover: BSKNode? = nil,
+        popover_width: Double = 380,
+        popover_height: Double = 520,
+        click_action: String = ""
+    ) {
         self.symbol = symbol
         self.title = title
         self.tooltip = tooltip
         self.items = items
+        self.pie_slices = pie_slices
+        self.pie_donut = pie_donut
+        self.popover = popover
+        self.popover_width = popover_width
+        self.popover_height = popover_height
+        self.click_action = click_action
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case symbol, title, tooltip, items, pie_slices, pie_donut, popover, popover_width, popover_height, click_action
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? ""
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.tooltip = try c.decodeIfPresent(String.self, forKey: .tooltip) ?? ""
+        self.items = try c.decodeIfPresent([BSKMenuItem].self, forKey: .items) ?? []
+        self.pie_slices = try c.decodeIfPresent([BSKPieSlice].self, forKey: .pie_slices) ?? []
+        self.pie_donut = try c.decodeIfPresent(Bool.self, forKey: .pie_donut) ?? false
+        self.popover = try c.decodeIfPresent(BSKNode.self, forKey: .popover)
+        self.popover_width = try c.decodeIfPresent(Double.self, forKey: .popover_width) ?? 380
+        self.popover_height = try c.decodeIfPresent(Double.self, forKey: .popover_height) ?? 520
+        self.click_action = try c.decodeIfPresent(String.self, forKey: .click_action) ?? ""
     }
 }
 
@@ -90,6 +157,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     public var appearance: String
     public var control_size: String
     public var capture_keys: Bool
+    public var menu_bar_only: Bool
     public var menus: [BSKMenu]
     public var status_item: BSKStatusItem?
     public var sheet: BSKNode?
@@ -106,6 +174,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         appearance: String = "dark",
         control_size: String = "regular",
         capture_keys: Bool = false,
+        menu_bar_only: Bool = false,
         menus: [BSKMenu] = [],
         status_item: BSKStatusItem? = nil,
         sheet: BSKNode? = nil,
@@ -121,6 +190,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.appearance = appearance
         self.control_size = control_size
         self.capture_keys = capture_keys
+        self.menu_bar_only = menu_bar_only
         self.menus = menus
         self.status_item = status_item
         self.sheet = sheet
@@ -129,7 +199,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app_name, title, width, height, min_width, min_height, appearance, control_size, capture_keys
+        case app_name, title, width, height, min_width, min_height, appearance, control_size, capture_keys, menu_bar_only
         case menus, status_item, sheet, panels, root
     }
 
@@ -144,6 +214,7 @@ public struct BSKWindow: Codable, Sendable, Equatable {
         self.appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? "dark"
         self.control_size = try c.decodeIfPresent(String.self, forKey: .control_size) ?? "regular"
         self.capture_keys = try c.decodeIfPresent(Bool.self, forKey: .capture_keys) ?? false
+        self.menu_bar_only = try c.decodeIfPresent(Bool.self, forKey: .menu_bar_only) ?? false
         self.menus = try c.decodeIfPresent([BSKMenu].self, forKey: .menus) ?? []
         self.status_item = try c.decodeIfPresent(BSKStatusItem.self, forKey: .status_item)
         self.sheet = try c.decodeIfPresent(BSKNode.self, forKey: .sheet)

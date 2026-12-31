@@ -1,6 +1,6 @@
 # BloodSwiftKit
 
-BloodSwiftKit is a native macOS GUI library for building desktop applications, inspectors, code editors, DAWs, and hardware-accelerated 2D/3D Metal viewports. Built for [Blood](https://blood-lang.org) developers and visual RAD builders such as Visual Blood, it delivers native Apple desktop interfaces without `.m` Objective-C glue, `.swift` view files in consuming repos, or untyped dictionary bridges. Application state, typed messages, layout trees, and event handling are written 100% in pure Blood `0.0.25` and bridged over a thin `@_cdecl` Swift staticlib (`libBloodSwiftKit.a`) to SwiftUI, AppKit, and Metal with zero Objective-C and least-privilege capabilities.
+BloodSwiftKit is a native macOS GUI library for building desktop applications, inspectors, code editors, DAWs, and hardware-accelerated 2D/3D Metal viewports. Built for [Blood](https://blood-lang.org) developers and visual RAD builders such as Visual Blood, it delivers native Apple desktop interfaces without `.m` Objective-C glue, `.swift` view files in consuming repos, or untyped dictionary bridges. Application state, typed messages, layout trees, and event handling are written 100% in pure Blood `0.0.28` and bridged over a thin `@_cdecl` Swift staticlib (`libBloodSwiftKit.a`) to SwiftUI, AppKit, and Metal with zero Objective-C and least-privilege capabilities.
 
 <div align="center">
   <img alt="BloodSwiftKit — Zero-Swift, Zero-ObjC Native SwiftUI for Blood on macOS" src="docs/media/hero.png" width="100%">
@@ -71,7 +71,7 @@ let play_btn = blood_swift_kit.with_cursor(
 
 ## Quickstart
 
-Requires Blood `0.0.25` (pinned in [`workspace.blood`](workspace.blood)) on macOS (Apple Silicon / Xcode Command Line Tools).
+Requires Blood `0.0.28` (pinned in [`workspace.blood`](workspace.blood)) on macOS (Apple Silicon / Xcode Command Line Tools).
 
 ```sh
 make pipeline       # doctor -> swift-lib -> swift-test -> lock -> check -> lint -> quality -> test -> build -> dist -> dist-verify -> security

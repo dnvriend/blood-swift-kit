@@ -115,41 +115,117 @@ struct BSKChartPoint: Identifiable {
     let id: Int
     let label: String
     let value: Double
+    let colorToken: String
 }
 
 struct BSKChartView: View {
     let node: BSKNode
 
+    private static let fallbackColors: [Color] = [
+        Color(red: 0.22, green: 0.74, blue: 0.97), // sky blue
+        Color(red: 0.13, green: 0.77, blue: 0.37), // emerald
+        Color(red: 0.94, green: 0.27, blue: 0.27), // coral red
+        Color(red: 0.96, green: 0.62, blue: 0.04), // amber
+        Color(red: 0.58, green: 0.64, blue: 0.72), // slate
+        Color(red: 0.66, green: 0.55, blue: 0.98), // violet
+    ]
+
     private var points: [BSKChartPoint] {
         node.rows.enumerated().map { idx, row in
             let lbl = row.count > 0 ? row[0] : "\(idx)"
             let val = row.count > 1 ? (Double(row[1]) ?? 0.0) : 0.0
-            return BSKChartPoint(id: idx, label: lbl, value: val)
+            let col = row.count > 2 ? row[2] : ""
+            return BSKChartPoint(id: idx, label: lbl, value: val, colorToken: col)
         }
     }
 
+    private func sliceColor(for pt: BSKChartPoint) -> Color {
+        BSKColors.resolve(pt.colorToken) ?? Self.fallbackColors[pt.id % Self.fallbackColors.count]
+    }
+
     var body: some View {
+        let isPie = node.style == "pie" || node.style == "donut"
+        let isDonut = node.style == "donut"
         VStack(alignment: .leading, spacing: 6) {
             if !node.label.isEmpty {
                 Text(node.label).font(.headline)
             }
-            Chart(points) { pt in
-                if node.style == "line" {
-                    LineMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
-                        .foregroundStyle(Color.accentColor)
-                    PointMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
-                        .foregroundStyle(Color.accentColor)
-                } else if node.style == "area" {
-                    AreaMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
-                        .foregroundStyle(Color.accentColor.opacity(0.3))
-                    LineMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
-                        .foregroundStyle(Color.accentColor)
-                } else {
-                    BarMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
-                        .foregroundStyle(Color.accentColor)
+            if isPie {
+                let total = points.reduce(0.0) { $0 + max(0.0, $1.value) }
+                let nonZero = points.filter { $0.value > 0.0 }
+                HStack(alignment: .center, spacing: 14) {
+                    ZStack {
+                        if nonZero.isEmpty {
+                            Circle()
+                                .stroke(Color.secondary.opacity(0.35), lineWidth: 10)
+                                .frame(width: 112, height: 112)
+                            Text("0")
+                                .font(.title2.monospacedDigit().bold())
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Chart(nonZero) { pt in
+                                SectorMark(
+                                    angle: .value("Value", pt.value),
+                                    innerRadius: isDonut ? .ratio(0.56) : .ratio(0.0),
+                                    angularInset: nonZero.count > 1 ? 1.5 : 0.0
+                                )
+                                .cornerRadius(isDonut ? 3 : 0)
+                                .foregroundStyle(sliceColor(for: pt))
+                            }
+                            .chartLegend(.hidden)
+                            .frame(width: 120, height: 120)
+                            if isDonut {
+                                VStack(spacing: 1) {
+                                    Text(total == total.rounded() ? "\(Int(total))" : String(format: "%.1f", total))
+                                        .font(.title3.monospacedDigit().bold())
+                                    Text(node.value.isEmpty ? "total" : node.value)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(points) { pt in
+                            let pct = total > 0 ? Int(((max(0.0, pt.value) / total) * 100.0).rounded()) : 0
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(sliceColor(for: pt))
+                                    .frame(width: 8, height: 8)
+                                Text(pt.label)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text(pt.value == pt.value.rounded() ? "\(Int(pt.value))" : String(format: "%.1f", pt.value))
+                                    .font(.caption.monospacedDigit().bold())
+                                Text("(\(pct)%)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 36, alignment: .trailing)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            } else {
+                Chart(points) { pt in
+                    if node.style == "line" {
+                        LineMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
+                            .foregroundStyle(Color.accentColor)
+                        PointMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
+                            .foregroundStyle(Color.accentColor)
+                    } else if node.style == "area" {
+                        AreaMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
+                            .foregroundStyle(Color.accentColor.opacity(0.3))
+                        LineMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
+                            .foregroundStyle(Color.accentColor)
+                    } else {
+                        BarMark(x: .value("Category", pt.label), y: .value("Value", pt.value))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                .frame(minHeight: 160)
             }
-            .frame(minHeight: 160)
         }
     }
 }
@@ -297,6 +373,32 @@ struct BSKOutlineRowView: View {
 
 /// Semantic & hex color resolver so Blood widgets adapt natively to Dark, Light, and System themes.
 enum BSKColors {
+    static func resolveNSColor(_ token: String) -> NSColor? {
+        let t = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if t.isEmpty { return nil }
+        switch t {
+        case "blue": return .systemBlue
+        case "green": return .systemGreen
+        case "orange": return .systemOrange
+        case "red": return .systemRed
+        case "purple": return .systemPurple
+        case "yellow": return .systemYellow
+        case "white": return .white
+        case "clear": return .clear
+        case "primary": return .labelColor
+        case "secondary": return .secondaryLabelColor
+        default:
+            let clean = t.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            guard clean.count == 6, let val = UInt64(clean, radix: 16) else { return nil }
+            return NSColor(
+                srgbRed: CGFloat((val >> 16) & 0xFF) / 255.0,
+                green: CGFloat((val >> 8) & 0xFF) / 255.0,
+                blue: CGFloat(val & 0xFF) / 255.0,
+                alpha: 1.0
+            )
+        }
+    }
+
     static func resolve(_ token: String) -> Color? {
         let t = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if t.isEmpty { return nil }

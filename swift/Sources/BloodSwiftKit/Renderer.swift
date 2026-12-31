@@ -18,7 +18,8 @@ public final class BSKTreeHandler: BSKAppHandler {
             height: CGFloat(initial.height),
             minWidth: CGFloat(initial.min_width),
             minHeight: CGFloat(initial.min_height),
-            useAquaAppearance: false
+            useAquaAppearance: false,
+            menuBarOnly: initial.menu_bar_only
         )
         self.store = BSKStore(initial: initial)
     }
@@ -39,7 +40,7 @@ public final class BSKTreeHandler: BSKAppHandler {
             if !decoded.menus.isEmpty {
                 BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
             }
-            BSKHost.shared.syncStatusItem(decoded.status_item)
+            BSKHost.shared.syncStatusItem(decoded.status_item, store: store)
             BSKHost.shared.syncPanels(decoded.panels, store: store)
         }
     }
@@ -71,6 +72,22 @@ struct BSKPanelRootView: View {
             BSKNodeView(node: panel.root, store: store)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .controlSize(bskControlSize(store.state.control_size))
+                .preferredColorScheme(bskColorScheme(store.state.appearance))
+        } else {
+            EmptyView()
+        }
+    }
+}
+
+struct BSKStatusPopoverRootView: View {
+    @ObservedObject var store: BSKStore<BSKWindow>
+
+    var body: some View {
+        if let root = store.state.status_item?.popover {
+            BSKNodeView(node: root, store: store)
+                .font(store.state.control_size == "small" ? .system(size: 12) : nil)
+                .controlSize(bskControlSize(store.state.control_size))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .preferredColorScheme(bskColorScheme(store.state.appearance))
         } else {
             EmptyView()

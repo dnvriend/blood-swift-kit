@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.10.3 over cdecl" {
+test "runtime version matches 0.11.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000A03u32
+        assert runtime_version() == 0x000B00u32
         assert !capture_screenshot("")
     }
 }
@@ -295,4 +295,42 @@ test "AVAudioPlayer wrappers and open_dir symbol link cleanly over cdecl" {
             let _ = open_dir("Open Episode Folder")
         }
     }
+}
+
+test "status_item_popover, pie_slice, pie_chart, and menu_bar_only encode cleanly" {
+    let slices: Vec<PieSlice> = [
+        pie_slice("Running", 1.0, "#38BDF8"),
+        pie_slice("Succeeded", 12.0, "#22C55E"),
+        pie_slice("Failed", 5.0, "#EF4444"),
+        pie_slice("Cancelled", 5.0, "#F59E0B"),
+    ]
+    let chart_node = pie_chart("Scheduled Jobs", "donut", [
+        ["Running", "1", "#38BDF8"],
+        ["Succeeded", "12", "#22C55E"],
+    ])
+    let si = status_item_popover(
+        "",
+        "23 · L4",
+        "Plasma L4",
+        slices,
+        false,
+        vstack(8.0, 12.0, [chart_node]),
+        390.0,
+        520.0,
+        "status_click",
+        [menu_item("Quit", "quit", "q")]
+    )
+    let win = Window {
+        app_name: "PlasmaUI",
+        title: "PlasmaUI",
+        menu_bar_only: true,
+        status_item: .Some(si),
+        root: vstack(4.0, 8.0, []),
+    }
+    let encoded = std.json.encode(win)
+    assert encoded.contains("\"menu_bar_only\":true")
+    assert encoded.contains("\"pie_slices\"")
+    assert encoded.contains("\"popover\"")
+    assert encoded.contains("\"click_action\":\"status_click\"")
+    assert encoded.contains("\"style\":\"donut\"")
 }

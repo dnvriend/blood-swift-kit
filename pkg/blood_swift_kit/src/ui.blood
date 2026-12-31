@@ -21,13 +21,29 @@ pub struct MenuItem {
     pub separator: bool = false
 }
 
+/// One colored slice for a dynamic pie/donut icon rendered in the macOS menu bar (`NSStatusItem`).
+@derive(std.Json, Eq)
+pub struct PieSlice {
+    pub label: str = ""
+    pub value: f64 = 0.0
+    pub color: str = ""
+}
+
 /// Native macOS top-right menu bar icon (`NSStatusBar.system.statusItem`).
+/// Supports SF Symbols, dynamic Retina pie/donut icons (`pie_slices`), live text title,
+/// classic/right-click `NSMenu` items, and click-to-open native `NSPopover` views.
 @derive(std.Json, Eq)
 pub struct StatusItem {
     pub symbol: str = ""
     pub title: str = ""
     pub tooltip: str = ""
     pub items: Vec<MenuItem> = []
+    pub pie_slices: Vec<PieSlice> = []
+    pub pie_donut: bool = false
+    pub popover: Option<Node> = .None
+    pub popover_width: f64 = 380.0
+    pub popover_height: f64 = 520.0
+    pub click_action: str = ""
 }
 
 /// Native macOS floating utility panel (`NSPanel`) driven by Blood's declarative UI tree.
@@ -53,6 +69,7 @@ pub struct Window {
     pub appearance: str = "dark"
     pub control_size: str = "regular"
     pub capture_keys: bool = false
+    pub menu_bar_only: bool = false
     pub menus: Vec<Menu> = []
     pub status_item: Option<StatusItem> = .None
     pub sheet: Option<Node> = .None
@@ -143,9 +160,41 @@ pub fn menu_separator() -> MenuItem {
     MenuItem { separator: true }
 }
 
+/// Build one colored slice for a menu-bar pie/donut icon.
+pub fn pie_slice(label: str, value: f64, color: str) -> PieSlice {
+    PieSlice { label: label.clone(), value: value, color: color.clone() }
+}
+
 /// Native macOS top-right menu bar icon (`NSStatusItem`) with SF Symbol, optional text, tooltip, and menu.
 pub fn status_item(sf_symbol: str, title: str, tooltip: str, items: Vec<MenuItem>) -> StatusItem {
     StatusItem { symbol: sf_symbol.clone(), title: title.clone(), tooltip: tooltip.clone(), items: items.clone() }
+}
+
+/// Native macOS top-right menu bar icon with dynamic Retina pie/donut icon (or SF Symbol) and click-to-open `NSPopover`.
+pub fn status_item_popover(
+    sf_symbol: str,
+    title: str,
+    tooltip: str,
+    pie_slices: Vec<PieSlice>,
+    pie_donut: bool,
+    popover_root: Node,
+    popover_w: f64,
+    popover_h: f64,
+    click_action: str,
+    menu_items: Vec<MenuItem>
+) -> StatusItem {
+    StatusItem {
+        symbol: sf_symbol.clone(),
+        title: title.clone(),
+        tooltip: tooltip.clone(),
+        items: menu_items.clone(),
+        pie_slices: pie_slices.clone(),
+        pie_donut: pie_donut,
+        popover: .Some(popover_root.clone()),
+        popover_width: popover_w,
+        popover_height: popover_h,
+        click_action: click_action.clone(),
+    }
 }
 
 /// Native macOS floating utility panel (`NSPanel`) for undockable inspectors/consoles.
@@ -566,9 +615,15 @@ pub fn table(columns: Vec<str>, rows: Vec<Vec<str>>, selected: str, action: str)
     Node { kind: "table", columns: columns.clone(), rows: rows.clone(), selected: selected.clone(), action: action.clone(), style: "expand" }
 }
 
-/// Native Swift Charts (`style`: `"bar"`, `"line"`, or `"area"`; `points`: `[["Label", "42.0"], ...]`).
+/// Native Swift Charts (`style`: `"bar"`, `"line"`, `"area"`, `"pie"`, or `"donut"`; `points`: `[["Label", "42.0"], ...]` or `[["Label", "42.0", "#22C55E"], ...]`).
 pub fn chart(title: str, style: str, points: Vec<Vec<str>>) -> Node {
     Node { kind: "chart", label: title.clone(), style: style.clone(), rows: points.clone() }
+}
+
+/// Native Swift Charts Pie or Donut chart (`style`: `"pie"` or `"donut"`, `slices`: `[["Label", "42", "#22C55E"], ...]`).
+pub fn pie_chart(title: str, style: str, slices: Vec<Vec<str>>) -> Node {
+    let eff = if style == "pie" { "pie" } else { "donut" }
+    Node { kind: "chart", label: title.clone(), style: eff, rows: slices.clone() }
 }
 
 /// Retained hardware-accelerated Metal 3 3D viewport (`MTKView`, 4x MSAA, GPU Pick ID).

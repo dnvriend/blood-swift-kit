@@ -1,11 +1,11 @@
-# BloodSwiftKit — Zero-Swift, Zero-ObjC native SwiftUI engine for Blood 0.0.25
+# BloodSwiftKit — Zero-Swift, Zero-ObjC native SwiftUI engine for Blood 0.0.28
 export PATH := $(HOME)/.blood/bin:$(HOME)/.local/bin:$(PATH)
 
 APP_NAME     := BloodSwiftKit Demo
 CLI_BIN      := bsk
 PKG_PREFIX   := blood_swift_kit
 INCLUDE_GUI  := yes
-BLOOD_VER    := 0.0.25
+BLOOD_VER    := 0.0.28
 PREFIX_BIN   ?= $(HOME)/.local/bin
 SWIFT_TARGET := $(shell uname -m)-apple-macosx15.0
 

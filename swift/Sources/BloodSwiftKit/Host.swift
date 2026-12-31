@@ -11,6 +11,7 @@ public struct BSKWindowConfig: Sendable {
     public var minWidth: CGFloat
     public var minHeight: CGFloat
     public var useAquaAppearance: Bool
+    public var menuBarOnly: Bool
 
     public init(
         appName: String = "Blood App",
@@ -19,7 +20,8 @@ public struct BSKWindowConfig: Sendable {
         height: CGFloat = 720,
         minWidth: CGFloat = 640,
         minHeight: CGFloat = 420,
-        useAquaAppearance: Bool = false
+        useAquaAppearance: Bool = false,
+        menuBarOnly: Bool = false
     ) {
         self.appName = appName
         self.title = title
@@ -28,6 +30,7 @@ public struct BSKWindowConfig: Sendable {
         self.minWidth = minWidth
         self.minHeight = minHeight
         self.useAquaAppearance = useAquaAppearance
+        self.menuBarOnly = menuBarOnly
     }
 }
 
@@ -142,6 +145,11 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var installedStatusItem: BSKStatusItem?
     private var statusBindings: [Int: BSKMenuItem] = [:]
+    private var statusPopover: NSPopover?
+    private var statusPopoverSize: NSSize = NSSize(width: 380, height: 520)
+    private var statusMenu: NSMenu?
+    private var statusClickAction: String = ""
+    private var menuBarOnlyMode: Bool = false
     private var floatingPanels: [String: NSPanel] = [:]
     private var currentAppearance: String = "dark"
     private var registeredSlug: String = ""
@@ -183,7 +191,8 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let app = NSApplication.shared
         app.delegate = self
-        app.setActivationPolicy(.regular)
+        menuBarOnlyMode = config.menuBarOnly
+        app.setActivationPolicy(menuBarOnlyMode ? .accessory : .regular)
         installStandardMenus(appName: config.appName)
         app.finishLaunching()
 
@@ -218,8 +227,10 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !win.setFrameUsingName(autosaveName) {
             win.center()
         }
-        win.makeKeyAndOrderFront(nil)
-        app.activate(ignoringOtherApps: true)
+        if !menuBarOnlyMode {
+            win.makeKeyAndOrderFront(nil)
+            app.activate(ignoringOtherApps: true)
+        }
         registerLiveApp(appName: config.appName, title: win.title, size: win.frame.size)
         emitContentSize(win)
     }
@@ -263,9 +274,15 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         registerLiveApp(appName: appName, title: window.title, size: window.frame.size)
     }
 
-    /// Capture the live `NSWindow` directly to a PNG file (no Screen Recording permission required).
+    /// Capture the active `NSWindow` (or visible menu-bar `NSPopover`) directly to a PNG file (no Screen Recording permission required).
     public func captureWindowPNG(to path: String) -> Bool {
-        guard let window, let targetView = window.contentView?.superview ?? window.contentView else {
+        let targetView: NSView?
+        if let popover = statusPopover, popover.isShown, let pv = popover.contentViewController?.view {
+            targetView = pv
+        } else {
+            targetView = window?.contentView?.superview ?? window?.contentView
+        }
+        guard let targetView else {
             return false
         }
         targetView.layoutSubtreeIfNeeded()
@@ -425,6 +442,14 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     public func closeWindow() {
+        statusPopover?.performClose(nil)
+        statusPopover = nil
+        if let si = statusItem {
+            NSStatusBar.system.removeStatusItem(si)
+            statusItem = nil
+        }
+        installedStatusItem = nil
+        menuBarOnlyMode = false
         if let win = window {
             win.close()
         } else {
@@ -440,9 +465,14 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updating = false
         closed = false
         captureKeys = false
+        menuBarOnlyMode = false
         nextPollDeadline = nil
         installedMenus = []
         menuBindings = [:]
+        statusPopover?.performClose(nil)
+        statusPopover = nil
+        statusMenu = nil
+        statusClickAction = ""
         if let si = statusItem {
             NSStatusBar.system.removeStatusItem(si)
             statusItem = nil
@@ -468,6 +498,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }()
         window?.appearance = nsAppAppearance
+        statusPopover?.appearance = nsAppAppearance
         for (_, panel) in floatingPanels {
             panel.appearance = nsAppAppearance
         }
@@ -504,13 +535,106 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Render a crisp Retina full-color pie/donut `NSImage` for the macOS top-right menu bar.
+    public static func renderPieIcon(slices: [BSKPieSlice], donut: Bool = false, size: CGFloat = 18.0) -> NSImage {
+        let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            let inset: CGFloat = 1.25
+            let pieRect = rect.insetBy(dx: inset, dy: inset)
+            let center = NSPoint(x: pieRect.midX, y: pieRect.midY)
+            let radius = min(pieRect.width, pieRect.height) * 0.5
+
+            let positive = slices.filter { $0.value > 0.0 }
+            let total = positive.reduce(0.0) { $0 + $1.value }
+
+            if total <= 0.0 {
+                let ring = NSBezierPath(ovalIn: pieRect.insetBy(dx: 1.0, dy: 1.0))
+                ring.lineWidth = 2.0
+                NSColor.secondaryLabelColor.withAlphaComponent(0.75).setStroke()
+                ring.stroke()
+                return true
+            }
+
+            // Subtle dark backing for legibility on both light and dark macOS menu bars.
+            NSColor.black.withAlphaComponent(0.24).setFill()
+            NSBezierPath(ovalIn: pieRect).fill()
+
+            let fallbackPalette: [NSColor] = [
+                NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0), // sky blue
+                NSColor(srgbRed: 0.13, green: 0.77, blue: 0.37, alpha: 1.0), // emerald
+                NSColor(srgbRed: 0.94, green: 0.27, blue: 0.27, alpha: 1.0), // red
+                NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1.0), // amber
+                NSColor(srgbRed: 0.58, green: 0.64, blue: 0.72, alpha: 1.0), // slate
+            ]
+
+            if positive.count == 1 {
+                let col = BSKColors.resolveNSColor(positive[0].color) ?? fallbackPalette[0]
+                col.setFill()
+                NSBezierPath(ovalIn: pieRect).fill()
+            } else {
+                var startAngle: Double = 90.0
+                for (idx, slice) in positive.enumerated() {
+                    let sweep = (slice.value / total) * 360.0
+                    let endAngle = startAngle - sweep
+                    let wedge = NSBezierPath()
+                    wedge.move(to: center)
+                    wedge.appendArc(
+                        withCenter: center,
+                        radius: radius,
+                        startAngle: CGFloat(startAngle),
+                        endAngle: CGFloat(endAngle),
+                        clockwise: true
+                    )
+                    wedge.close()
+                    let col = BSKColors.resolveNSColor(slice.color) ?? fallbackPalette[idx % fallbackPalette.count]
+                    col.setFill()
+                    wedge.fill()
+                    startAngle = endAngle
+                }
+                // Crisp thin slice separators so adjacent segments remain distinct at 18pt.
+                var sepAngle: Double = 90.0
+                NSColor.black.withAlphaComponent(0.45).setStroke()
+                for slice in positive {
+                    let rad = sepAngle * Double.pi / 180.0
+                    let sep = NSBezierPath()
+                    sep.lineWidth = 0.7
+                    sep.move(to: center)
+                    sep.line(to: NSPoint(x: center.x + CGFloat(cos(rad)) * radius, y: center.y + CGFloat(sin(rad)) * radius))
+                    sep.stroke()
+                    sepAngle -= (slice.value / total) * 360.0
+                }
+            }
+
+            if donut {
+                let holeR = radius * 0.42
+                let holeRect = NSRect(x: center.x - holeR, y: center.y - holeR, width: holeR * 2, height: holeR * 2)
+                NSGraphicsContext.current?.saveGraphicsState()
+                NSGraphicsContext.current?.compositingOperation = .copy
+                NSColor.clear.setFill()
+                NSBezierPath(ovalIn: holeRect).fill()
+                NSGraphicsContext.current?.restoreGraphicsState()
+            }
+
+            let rim = NSBezierPath(ovalIn: pieRect)
+            rim.lineWidth = 0.6
+            NSColor.white.withAlphaComponent(0.28).setStroke()
+            rim.stroke()
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
     /// Install, update, or remove the top-right macOS menu bar icon (`NSStatusItem`).
-    public func syncStatusItem(_ item: BSKStatusItem?) {
+    public func syncStatusItem(_ item: BSKStatusItem?, store: BSKStore<BSKWindow>? = nil) {
         if item == installedStatusItem { return }
         installedStatusItem = item
         statusBindings.removeAll()
 
-        guard let item, (!item.symbol.isEmpty || !item.title.isEmpty) else {
+        guard let item, (!item.symbol.isEmpty || !item.title.isEmpty || !item.pie_slices.isEmpty) else {
+            statusPopover?.performClose(nil)
+            statusPopover = nil
+            statusMenu = nil
+            statusClickAction = ""
             if let existing = statusItem {
                 NSStatusBar.system.removeStatusItem(existing)
                 statusItem = nil
@@ -522,13 +646,28 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.statusItem = si
 
         if let btn = si.button {
-            if !item.symbol.isEmpty {
+            let hasImg: Bool
+            if !item.pie_slices.isEmpty {
+                btn.image = Self.renderPieIcon(slices: item.pie_slices, donut: item.pie_donut, size: 18.0)
+                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                hasImg = true
+            } else if !item.symbol.isEmpty {
                 btn.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.tooltip.isEmpty ? item.title : item.tooltip)
                 btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                hasImg = true
             } else {
                 btn.image = nil
+                hasImg = false
             }
-            btn.title = item.title
+            if !item.title.isEmpty {
+                let displayTitle = hasImg ? " \(item.title)" : item.title
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .medium),
+                ]
+                btn.attributedTitle = NSAttributedString(string: displayTitle, attributes: attrs)
+            } else {
+                btn.title = ""
+            }
             btn.toolTip = item.tooltip.isEmpty ? nil : item.tooltip
         }
 
@@ -554,7 +693,81 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             tag += 1
             nsMenu.addItem(nsItem)
         }
-        si.menu = nsMenu
+        self.statusMenu = nsMenu
+
+        if item.popover != nil, let store {
+            si.menu = nil
+            statusClickAction = item.click_action
+            statusPopoverSize = NSSize(width: max(220, item.popover_width), height: max(160, item.popover_height))
+            if statusPopover == nil {
+                let pop = NSPopover()
+                pop.behavior = .transient
+                pop.animates = true
+                pop.contentSize = statusPopoverSize
+                pop.appearance = window?.appearance
+                pop.contentViewController = NSHostingController(rootView: BSKStatusPopoverRootView(store: store))
+                statusPopover = pop
+            } else {
+                statusPopover?.contentSize = statusPopoverSize
+                statusPopover?.appearance = window?.appearance
+            }
+            if let btn = si.button {
+                btn.target = self
+                btn.action = #selector(handleStatusButtonClick(_:))
+                btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            }
+        } else {
+            statusPopover?.performClose(nil)
+            statusPopover = nil
+            statusClickAction = ""
+            if let btn = si.button {
+                btn.target = nil
+                btn.action = nil
+            }
+            si.menu = nsMenu
+        }
+    }
+
+    @objc private func handleStatusButtonClick(_ sender: Any?) {
+        guard let si = statusItem, let btn = si.button else { return }
+        if let ev = NSApp.currentEvent,
+           (ev.type == .rightMouseUp || ev.modifierFlags.contains(.control)),
+           let menu = statusMenu, !menu.items.isEmpty {
+            statusPopover?.performClose(sender)
+            si.menu = menu
+            btn.performClick(nil)
+            si.menu = nil
+            return
+        }
+        guard let pop = statusPopover else { return }
+        if pop.isShown {
+            pop.performClose(sender)
+            if !statusClickAction.isEmpty {
+                emit(statusClickAction, value: "close", number: 0)
+            }
+        } else {
+            pop.contentSize = statusPopoverSize
+            pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
+            pop.contentViewController?.view.window?.makeKey()
+            NSApp.activate(ignoringOtherApps: true)
+            if !statusClickAction.isEmpty {
+                emit(statusClickAction, value: "open", number: 1)
+            }
+        }
+    }
+
+    public func showStatusPopover() {
+        guard let btn = statusItem?.button, let pop = statusPopover else { return }
+        if !pop.isShown {
+            pop.contentSize = statusPopoverSize
+            pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
+            pop.contentViewController?.view.window?.makeKey()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    public func hideStatusPopover() {
+        statusPopover?.performClose(nil)
     }
 
     @objc private func handleStatusMenuItem(_ sender: NSMenuItem) {
@@ -696,7 +909,11 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - NSWindowDelegate & NSApplicationDelegate
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
-        handler?.canClose() ?? true
+        if menuBarOnlyMode {
+            sender.orderOut(nil)
+            return false
+        }
+        return handler?.canClose() ?? true
     }
 
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
