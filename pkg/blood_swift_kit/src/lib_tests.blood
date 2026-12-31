@@ -1,9 +1,9 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.15.0 over cdecl" {
+test "runtime version matches 0.16.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000F00u32
-        assert kit_version() == "0.15.0"
+        assert runtime_version() == 0x001000u32
+        assert kit_version() == "0.16.0"
         assert !capture_screenshot("")
     }
 }
@@ -412,11 +412,103 @@ test "v0.15.0 multi-slot status_item_widget, native telemetry JSON & login_item 
     assert encoded.contains("\"widget_top_text\":\"↓ 4.2M\"")
 
     provide { Bridge } {
-        assert runtime_version() == 3840u32
+        assert runtime_version() == 4096u32
         let raw = sys_telemetry_json()
         assert raw.contains("\"cpu_logical_cores\"")
         assert raw.contains("\"ram_total_gb\"")
         let _ = login_item_get()
         let _ = login_item_set(false)
+    }
+}
+
+test "v0.16.0 widget_layer, status_item_composite, tachometer/network_arrows & deep telemetry fields" {
+    let l1 = widget_layer("tachometer", "", "24%", [24.0], "#38BDF8", "", "", "", [], false)
+    let l2 = widget_layer("network_arrows", "", "", [4096.0, 1024.0], "#38BDF8", "#22C55E", "", "", [], false)
+    let l3 = widget_layer("text", "", "48°C", [], "#F59E0B", "", "", "", [], false)
+    let comp = status_item_composite(
+        "combined",
+        "",
+        "Combined Telemetry",
+        [l1, l2, l3],
+        vstack(6.0, 10.0, [caption("Combined Overview")]),
+        420.0,
+        500.0,
+        "status_icon_click",
+        [menu_item("Quit", "status_quit", "q")]
+    )
+    let tacho = status_item_widget(
+        "cpu",
+        "tachometer",
+        "",
+        "24%",
+        "CPU 24%",
+        [24.0],
+        "#38BDF8",
+        "",
+        "",
+        "",
+        [],
+        vstack(4.0, 8.0, [caption("CPU")]),
+        380.0,
+        400.0,
+        "status_icon_click",
+        []
+    )
+    let arrows = status_item_widget(
+        "net",
+        "network_arrows",
+        "",
+        "",
+        "Network",
+        [2048.0, 1024.0],
+        "#38BDF8",
+        "#22C55E",
+        "",
+        "",
+        [],
+        vstack(4.0, 8.0, [caption("Net")]),
+        380.0,
+        400.0,
+        "status_icon_click",
+        []
+    )
+    let win = Window {
+        app_name: "BloodStats",
+        title: "BloodStats",
+        menu_bar_only: true,
+        status_items: [comp, tacho, arrows],
+        root: vstack(4.0, 8.0, []),
+    }
+    let encoded = std.json.encode(win)
+    assert encoded.contains("\"widget_layers\"")
+    assert encoded.contains("\"kind\":\"tachometer\"")
+    assert encoded.contains("\"kind\":\"network_arrows\"")
+    assert encoded.contains("\"kind\":\"text\"")
+
+    provide { Bridge } {
+        set_public_ip_enabled(false)
+        let raw = sys_telemetry_json()
+        assert raw.contains("\"cpu_temp_c\"")
+        assert raw.contains("\"gpu_temp_c\"")
+        assert raw.contains("\"soc_temp_c\"")
+        assert raw.contains("\"cpu_watts\"")
+        assert raw.contains("\"gpu_watts\"")
+        assert raw.contains("\"ane_watts\"")
+        assert raw.contains("\"package_watts\"")
+        assert raw.contains("\"p_core_freq_mhz\"")
+        assert raw.contains("\"e_core_freq_mhz\"")
+        assert raw.contains("\"net_interfaces\"")
+        assert raw.contains("\"wifi_rssi\"")
+        assert raw.contains("\"net_dns_servers\"")
+        assert raw.contains("\"net_ping_ms\"")
+        assert raw.contains("\"net_online\"")
+        assert raw.contains("\"net_public_ip\"")
+        assert raw.contains("\"disk_smart_status\"")
+        assert raw.contains("\"disk_smart_wear_pct\"")
+        assert raw.contains("\"disk_smart_temp_c\"")
+        assert raw.contains("\"top_disk_procs\"")
+        assert raw.contains("\"battery_low_power_mode\"")
+        assert raw.contains("\"battery_optimized_charging\"")
+        assert raw.contains("\"battery_fully_charged\"")
     }
 }

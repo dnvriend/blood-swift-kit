@@ -29,9 +29,25 @@ pub struct PieSlice {
     pub color: str = ""
 }
 
+/// One horizontal widget layer inside a multi-layer composite macOS menu bar icon (`StatusItem.widget_layers`).
+@derive(std.Json, Eq)
+pub struct WidgetLayer {
+    pub kind: str = ""
+    pub symbol: str = ""
+    pub title: str = ""
+    pub values: Vec<f64> = []
+    pub color: str = ""
+    pub color2: str = ""
+    pub top_text: str = ""
+    pub bottom_text: str = ""
+    pub pie_slices: Vec<PieSlice> = []
+    pub pie_donut: bool = false
+}
+
 /// Native macOS top-right menu bar icon (`NSStatusBar.system.statusItem`).
 /// Supports SF Symbols, dynamic Retina pie/donut icons (`pie_slices`), sparklines,
-/// per-core bars, 2-line stacked labels, battery capsules, status dots, live text title,
+/// per-core bars, 2-line stacked labels, battery capsules, status dots, tachometers,
+/// network arrows, multi-layer composite bars (`widget_layers`), live text title,
 /// classic/right-click `NSMenu` items, and click-to-open native `NSPopover` views.
 @derive(std.Json, Eq)
 pub struct StatusItem {
@@ -48,6 +64,7 @@ pub struct StatusItem {
     pub widget_color2: str = ""
     pub widget_top_text: str = ""
     pub widget_bottom_text: str = ""
+    pub widget_layers: Vec<WidgetLayer> = []
     pub popover: Option<Node> = .None
     pub popover_width: f64 = 380.0
     pub popover_height: f64 = 520.0
@@ -208,7 +225,7 @@ pub fn status_item_popover(
 
 /// Native macOS top-right menu bar widget item for multi-slot status bars (`Window.status_items`).
 /// Supports `widget_kind`: `""` (auto), `"pie"`, `"donut"`, `"sparkline"`, `"dual_sparkline"`,
-/// `"bars"`, `"dual_label"`, `"battery"`, `"dot"`, or `"symbol"`.
+/// `"bars"`, `"dual_label"`, `"battery"`, `"dot"`, `"symbol"`, `"tachometer"`, or `"network_arrows"`.
 pub fn status_item_widget(
     id: str,
     widget_kind: str,
@@ -241,6 +258,61 @@ pub fn status_item_widget(
         widget_color2: widget_color2.clone(),
         widget_top_text: widget_top_text.clone(),
         widget_bottom_text: widget_bottom_text.clone(),
+        popover: .Some(popover_root.clone()),
+        popover_width: popover_w,
+        popover_height: popover_h,
+        click_action: click_action.clone(),
+    }
+}
+
+/// Build one horizontal layer for a composite macOS menu bar icon (`status_item_composite`).
+/// Supported `kind`: `"sparkline"`, `"dual_sparkline"`, `"bars"`, `"pie"`, `"donut"`,
+/// `"dual_label"`, `"battery"`, `"dot"`, `"symbol"`, `"tachometer"`, `"network_arrows"`, or `"text"`.
+pub fn widget_layer(
+    kind: str,
+    symbol: str,
+    title: str,
+    values: Vec<f64>,
+    color: str,
+    color2: str,
+    top_text: str,
+    bottom_text: str,
+    pie_slices: Vec<PieSlice>,
+    pie_donut: bool
+) -> WidgetLayer {
+    WidgetLayer {
+        kind: kind.clone(),
+        symbol: symbol.clone(),
+        title: title.clone(),
+        values: values.clone(),
+        color: color.clone(),
+        color2: color2.clone(),
+        top_text: top_text.clone(),
+        bottom_text: bottom_text.clone(),
+        pie_slices: pie_slices.clone(),
+        pie_donut: pie_donut,
+    }
+}
+
+/// Native macOS top-right menu bar item rendering multiple widget layers horizontally into ONE Retina icon.
+pub fn status_item_composite(
+    id: str,
+    title: str,
+    tooltip: str,
+    widget_layers: Vec<WidgetLayer>,
+    popover_root: Node,
+    popover_w: f64,
+    popover_h: f64,
+    click_action: str,
+    menu_items: Vec<MenuItem>
+) -> StatusItem {
+    StatusItem {
+        id: id.clone(),
+        title: title.clone(),
+        tooltip: tooltip.clone(),
+        items: menu_items.clone(),
+        widget_kind: "multi",
+        widget_layers: widget_layers.clone(),
         popover: .Some(popover_root.clone()),
         popover_width: popover_w,
         popover_height: popover_h,

@@ -884,6 +884,291 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return img
     }
 
+    /// Render a crisp 20x18pt Retina radial 240° tachometer arc gauge for the macOS menu bar.
+    public static func renderTachometerIcon(pct: Double, colorHex: String = "") -> NSImage {
+        let width: CGFloat = 20.0
+        let height: CGFloat = 18.0
+        let clamped = min(100.0, max(0.0, pct))
+        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+            let center = NSPoint(x: rect.midX, y: rect.midY - 0.5)
+            let radius: CGFloat = 6.8
+            let startDeg: CGFloat = 210.0
+            let fullEndDeg: CGFloat = -30.0
+            let sweepDeg = CGFloat(clamped / 100.0) * 240.0
+            let activeEndDeg = startDeg - sweepDeg
+
+            // Subtle dark dial backing
+            let dialRect = NSRect(x: center.x - radius - 1.2, y: center.y - radius - 1.2, width: (radius + 1.2) * 2.0, height: (radius + 1.2) * 2.0)
+            NSColor.black.withAlphaComponent(0.22).setFill()
+            NSBezierPath(ovalIn: dialRect).fill()
+
+            // Background 240° track arc
+            let track = NSBezierPath()
+            track.appendArc(withCenter: center, radius: radius, startAngle: startDeg, endAngle: fullEndDeg, clockwise: true)
+            track.lineWidth = 2.2
+            track.lineCapStyle = .round
+            NSColor.white.withAlphaComponent(0.24).setStroke()
+            track.stroke()
+
+            let activeCol: NSColor
+            if let custom = BSKColors.resolveNSColor(colorHex) {
+                activeCol = custom
+            } else if clamped >= 85.0 {
+                activeCol = NSColor(srgbRed: 0.94, green: 0.27, blue: 0.27, alpha: 1.0) // red
+            } else if clamped >= 65.0 {
+                activeCol = NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1.0) // amber
+            } else if clamped >= 35.0 {
+                activeCol = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0) // cyan
+            } else {
+                activeCol = NSColor(srgbRed: 0.13, green: 0.77, blue: 0.37, alpha: 1.0) // green
+            }
+
+            // Active color-coded sweep arc
+            if sweepDeg > 0.5 {
+                let activeArc = NSBezierPath()
+                activeArc.appendArc(withCenter: center, radius: radius, startAngle: startDeg, endAngle: activeEndDeg, clockwise: true)
+                activeArc.lineWidth = 2.2
+                activeArc.lineCapStyle = .round
+                activeCol.setStroke()
+                activeArc.stroke()
+            }
+
+            // Needle pointing to active angle
+            let rad = Double(activeEndDeg) * Double.pi / 180.0
+            let tip = NSPoint(
+                x: center.x + CGFloat(cos(rad)) * (radius - 1.4),
+                y: center.y + CGFloat(sin(rad)) * (radius - 1.4)
+            )
+            let needle = NSBezierPath()
+            needle.move(to: center)
+            needle.line(to: tip)
+            needle.lineWidth = 1.35
+            needle.lineCapStyle = .round
+            NSColor.white.withAlphaComponent(0.92).setStroke()
+            needle.stroke()
+
+            // Center pivot dot
+            let pivotRect = NSRect(x: center.x - 1.6, y: center.y - 1.6, width: 3.2, height: 3.2)
+            activeCol.setFill()
+            NSBezierPath(ovalIn: pivotRect).fill()
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
+    /// Render a crisp 22x18pt Retina dual vertical network activity arrow icon (`↓` RX / `↑` TX) for the macOS menu bar.
+    public static func renderNetworkArrowsIcon(
+        rxBps: Double,
+        txBps: Double,
+        colorHex: String = "",
+        color2Hex: String = ""
+    ) -> NSImage {
+        let width: CGFloat = 22.0
+        let height: CGFloat = 18.0
+        let rxLit = rxBps > 512.0
+        let txLit = txBps > 512.0
+        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+            let box = rect.insetBy(dx: 1.0, dy: 2.0)
+            let bgPath = NSBezierPath(roundedRect: box, xRadius: 3.0, yRadius: 3.0)
+            NSColor.black.withAlphaComponent(0.22).setFill()
+            bgPath.fill()
+
+            let rxBase = BSKColors.resolveNSColor(colorHex) ?? NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)
+            let txBase = BSKColors.resolveNSColor(color2Hex) ?? NSColor(srgbRed: 0.13, green: 0.77, blue: 0.37, alpha: 1.0)
+            let rxCol = rxLit ? rxBase : rxBase.withAlphaComponent(0.28)
+            let txCol = txLit ? txBase : txBase.withAlphaComponent(0.28)
+
+            // Left down-arrow (↓ RX) centered at x = 7.0
+            let rxX: CGFloat = 7.0
+            let downStem = NSBezierPath()
+            downStem.move(to: NSPoint(x: rxX, y: 13.6))
+            downStem.line(to: NSPoint(x: rxX, y: 7.4))
+            downStem.lineWidth = 1.6
+            downStem.lineCapStyle = .round
+            rxCol.setStroke()
+            downStem.stroke()
+
+            let downHead = NSBezierPath()
+            downHead.move(to: NSPoint(x: rxX, y: 4.3))
+            downHead.line(to: NSPoint(x: rxX - 3.0, y: 8.1))
+            downHead.line(to: NSPoint(x: rxX + 3.0, y: 8.1))
+            downHead.close()
+            rxCol.setFill()
+            downHead.fill()
+
+            // Right up-arrow (↑ TX) centered at x = 15.0
+            let txX: CGFloat = 15.0
+            let upStem = NSBezierPath()
+            upStem.move(to: NSPoint(x: txX, y: 4.4))
+            upStem.line(to: NSPoint(x: txX, y: 10.6))
+            upStem.lineWidth = 1.6
+            upStem.lineCapStyle = .round
+            txCol.setStroke()
+            upStem.stroke()
+
+            let upHead = NSBezierPath()
+            upHead.move(to: NSPoint(x: txX, y: 13.7))
+            upHead.line(to: NSPoint(x: txX - 3.0, y: 9.9))
+            upHead.line(to: NSPoint(x: txX + 3.0, y: 9.9))
+            upHead.close()
+            txCol.setFill()
+            upHead.fill()
+
+            NSColor.white.withAlphaComponent(0.20).setStroke()
+            bgPath.lineWidth = 0.6
+            bgPath.stroke()
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
+    private enum CompositePart {
+        case image(NSImage)
+        case text(String, String) // (string, optional colorHex)
+    }
+
+    /// Render multiple horizontal widget layers side-by-side with a 4pt gap into ONE crisp Retina `NSImage`.
+    public static func renderCompositeIcon(layers: [BSKWidgetLayer]) -> NSImage {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        let layerGap: CGFloat = 4.0
+        let inlineTitleGap: CGFloat = 2.5
+
+        var segments: [(parts: [CompositePart], width: CGFloat, height: CGFloat)] = []
+        segments.reserveCapacity(layers.count)
+
+        func measureText(_ text: String) -> NSSize {
+            let s = NSAttributedString(string: text, attributes: [.font: font])
+            let sz = s.size()
+            return NSSize(width: ceil(sz.width), height: ceil(sz.height))
+        }
+
+        for layer in layers {
+            let kind = layer.kind.lowercased()
+            var parts: [CompositePart] = []
+
+            if kind == "text" {
+                let txt = !layer.title.isEmpty ? layer.title : layer.top_text
+                if !txt.isEmpty {
+                    parts.append(.text(txt, layer.color))
+                }
+            } else {
+                let renderedImg: NSImage?
+                if kind == "sparkline" || kind == "dual_sparkline" {
+                    renderedImg = renderSparklineIcon(
+                        values: layer.values,
+                        colorHex: layer.color.isEmpty ? "#38BDF8" : layer.color,
+                        color2Hex: layer.color2,
+                        dual: kind == "dual_sparkline"
+                    )
+                } else if kind == "bars" {
+                    renderedImg = renderBarsIcon(values: layer.values, colorHex: layer.color)
+                } else if kind == "pie" || kind == "donut" {
+                    renderedImg = renderPieIcon(slices: layer.pie_slices, donut: kind == "donut" || layer.pie_donut, size: 18.0)
+                } else if kind == "dual_label" {
+                    renderedImg = renderDualLabelIcon(
+                        topText: layer.top_text,
+                        bottomText: layer.bottom_text,
+                        colorHex: layer.color,
+                        color2Hex: layer.color2
+                    )
+                } else if kind == "battery" {
+                    let pct = layer.values.first ?? 100.0
+                    let chg = (layer.values.count > 1 ? layer.values[1] : 0.0) > 0.5
+                    renderedImg = renderBatteryIcon(pct: pct, charging: chg, colorHex: layer.color)
+                } else if kind == "dot" {
+                    renderedImg = renderDotIcon(colorHex: layer.color.isEmpty ? "#22C55E" : layer.color)
+                } else if kind == "tachometer" {
+                    renderedImg = renderTachometerIcon(pct: layer.values.first ?? 0.0, colorHex: layer.color)
+                } else if kind == "network_arrows" {
+                    let rx = layer.values.first ?? 0.0
+                    let tx = layer.values.count > 1 ? layer.values[1] : 0.0
+                    renderedImg = renderNetworkArrowsIcon(rxBps: rx, txBps: tx, colorHex: layer.color, color2Hex: layer.color2)
+                } else if (kind == "symbol" || kind.isEmpty) && !layer.symbol.isEmpty {
+                    let cfg = NSImage.SymbolConfiguration(pointSize: 13.0, weight: .medium)
+                    if let base = NSImage(systemSymbolName: layer.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+                        if let tint = BSKColors.resolveNSColor(layer.color) {
+                            let tinted = NSImage(size: base.size, flipped: false) { r in
+                                base.draw(in: r)
+                                tint.setFill()
+                                r.fill(using: .sourceAtop)
+                                return true
+                            }
+                            tinted.isTemplate = false
+                            renderedImg = tinted
+                        } else {
+                            renderedImg = base
+                        }
+                    } else {
+                        renderedImg = nil
+                    }
+                } else {
+                    renderedImg = nil
+                }
+
+                if let renderedImg {
+                    parts.append(.image(renderedImg))
+                }
+                if !layer.title.isEmpty {
+                    parts.append(.text(layer.title, ""))
+                }
+            }
+
+            guard !parts.isEmpty else { continue }
+            var segW: CGFloat = 0.0
+            var segH: CGFloat = 18.0
+            for (idx, p) in parts.enumerated() {
+                if idx > 0 { segW += inlineTitleGap }
+                switch p {
+                case .image(let im):
+                    segW += im.size.width
+                    segH = max(segH, im.size.height)
+                case .text(let s, _):
+                    let sz = measureText(s)
+                    segW += sz.width
+                    segH = max(segH, sz.height)
+                }
+            }
+            segments.append((parts: parts, width: segW, height: segH))
+        }
+
+        if segments.isEmpty {
+            let empty = NSImage(size: NSSize(width: 1.0, height: 18.0))
+            empty.isTemplate = false
+            return empty
+        }
+
+        let totalW = segments.reduce(0.0) { $0 + $1.width } + CGFloat(max(0, segments.count - 1)) * layerGap + 2.0
+        let totalH = max(18.0, segments.map(\.height).max() ?? 18.0)
+
+        let composite = NSImage(size: NSSize(width: ceil(totalW), height: ceil(totalH)), flipped: false) { rect in
+            var x: CGFloat = 1.0
+            for (sIdx, seg) in segments.enumerated() {
+                if sIdx > 0 { x += layerGap }
+                for (pIdx, part) in seg.parts.enumerated() {
+                    if pIdx > 0 { x += inlineTitleGap }
+                    switch part {
+                    case .image(let im):
+                        let y = floor((rect.height - im.size.height) * 0.5)
+                        im.draw(in: NSRect(x: x, y: y, width: im.size.width, height: im.size.height))
+                        x += im.size.width
+                    case .text(let str, let colHex):
+                        let col = BSKColors.resolveNSColor(colHex) ?? NSColor.labelColor
+                        let attr = NSAttributedString(string: str, attributes: [.font: font, .foregroundColor: col])
+                        let sz = attr.size()
+                        let y = floor((rect.height - sz.height) * 0.5) + 0.5
+                        attr.draw(at: NSPoint(x: x, y: y))
+                        x += ceil(sz.width)
+                    }
+                }
+            }
+            return true
+        }
+        composite.isTemplate = false
+        return composite
+    }
+
     /// Synchronize one or many top-right macOS menu bar icons (`NSStatusItem` + independent `NSPopover`).
     /// Fully backwards-compatible with single `status_item` while supporting multi-item `status_items`.
     public func syncStatusItems(primary: BSKStatusItem?, items: [BSKStatusItem], store: BSKStore<BSKWindow>? = nil) {
@@ -912,6 +1197,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 || !item.widget_kind.isEmpty
                 || !item.widget_top_text.isEmpty
                 || !item.widget_values.isEmpty
+                || !item.widget_layers.isEmpty
         }
 
         let wantedIds = Set(desired.map(\.0))
@@ -956,7 +1242,29 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let btn = si.button {
             let wk = item.widget_kind.lowercased()
             let hasImg: Bool
-            if wk == "dual_label" {
+            if !item.widget_layers.isEmpty {
+                btn.image = Self.renderCompositeIcon(layers: item.widget_layers)
+                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                hasImg = true
+            } else if wk == "tachometer" {
+                btn.image = Self.renderTachometerIcon(
+                    pct: item.widget_values.first ?? 0.0,
+                    colorHex: item.widget_color
+                )
+                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                hasImg = true
+            } else if wk == "network_arrows" {
+                let rx = item.widget_values.first ?? 0.0
+                let tx = item.widget_values.count > 1 ? item.widget_values[1] : 0.0
+                btn.image = Self.renderNetworkArrowsIcon(
+                    rxBps: rx,
+                    txBps: tx,
+                    colorHex: item.widget_color,
+                    color2Hex: item.widget_color2
+                )
+                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                hasImg = true
+            } else if wk == "dual_label" {
                 btn.image = Self.renderDualLabelIcon(
                     topText: item.widget_top_text,
                     bottomText: item.widget_bottom_text,

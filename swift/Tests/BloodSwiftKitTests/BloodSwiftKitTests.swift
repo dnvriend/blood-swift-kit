@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.15.0")
+    @Test("Version returns packed 0.16.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000F00)
+        #expect(bsk_version() == 0x001000)
         "silent".withCString { cstr in
             let played = bsk_play_sound(UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self), 6)
             #expect(played == 0)
@@ -726,5 +726,87 @@ struct BloodSwiftKitTests {
         #expect(snap.ram_total_gb > 0.5)
         #expect(!snap.os_version.isEmpty)
         #expect(!snap.volumes.isEmpty)
+    }
+
+    @Test("v0.16.0 tachometer, network_arrows, composite icon renderers & BSKWidgetLayer codec")
+    @MainActor
+    func v16WidgetRenderersAndCompositeCodec() throws {
+        let tLow = BSKHost.renderTachometerIcon(pct: 20.0)
+        let tMid = BSKHost.renderTachometerIcon(pct: 50.0)
+        let tWarn = BSKHost.renderTachometerIcon(pct: 75.0)
+        let tCrit = BSKHost.renderTachometerIcon(pct: 95.0)
+        let tCustom = BSKHost.renderTachometerIcon(pct: 62.0, colorHex: "#A855F7")
+        for img in [tLow, tMid, tWarn, tCrit, tCustom] {
+            #expect(img.size.width == 20.0 && img.size.height == 18.0)
+            #expect(img.isTemplate == false)
+            #expect(img.tiffRepresentation != nil)
+        }
+
+        let netIdle = BSKHost.renderNetworkArrowsIcon(rxBps: 128.0, txBps: 64.0)
+        let netActive = BSKHost.renderNetworkArrowsIcon(rxBps: 2_400_000.0, txBps: 420_000.0, colorHex: "#38BDF8", color2Hex: "#22C55E")
+        #expect(netIdle.size.width == 22.0 && netIdle.size.height == 18.0)
+        #expect(netActive.size.width == 22.0 && netActive.size.height == 18.0)
+        #expect(netActive.tiffRepresentation != nil)
+
+        let layers: [BSKWidgetLayer] = [
+            BSKWidgetLayer(kind: "tachometer", title: "34%", values: [34.0], color: "#38BDF8"),
+            BSKWidgetLayer(kind: "bars", values: [15.0, 40.0, 82.0, 22.0]),
+            BSKWidgetLayer(kind: "sparkline", values: [10.0, 25.0, 42.0, 31.0], color: "#22C55E"),
+            BSKWidgetLayer(kind: "network_arrows", values: [4096.0, 1024.0]),
+            BSKWidgetLayer(kind: "text", title: "48°C", color: "#F59E0B"),
+            BSKWidgetLayer(kind: "symbol", symbol: "cpu", title: "M4"),
+            BSKWidgetLayer(kind: "dot", color: "#22C55E"),
+            BSKWidgetLayer(kind: "battery", values: [88.0, 1.0]),
+            BSKWidgetLayer(kind: "donut", pie_slices: [BSKPieSlice(label: "Used", value: 60, color: "#38BDF8")], pie_donut: true),
+            BSKWidgetLayer(kind: "dual_label", color: "#38BDF8", color2: "#22C55E", top_text: "↓ 2.1M", bottom_text: "↑ 320K"),
+        ]
+        let comp = BSKHost.renderCompositeIcon(layers: layers)
+        #expect(comp.size.width > 120.0 && comp.size.height >= 18.0)
+        #expect(comp.isTemplate == false)
+        #expect(comp.tiffRepresentation != nil)
+
+        let emptyComp = BSKHost.renderCompositeIcon(layers: [])
+        #expect(emptyComp.size.width >= 1.0 && emptyComp.size.height == 18.0)
+
+        // Round-trip BSKStatusItem with widget_layers
+        let compositeSlot = BSKStatusItem(
+            id: "combined",
+            tooltip: "Combined Stats",
+            widget_kind: "multi",
+            widget_layers: layers
+        )
+        let encoded = BSKWire.encode(compositeSlot)
+        let decoded = try BSKWire.decode(BSKStatusItem.self, from: encoded)
+        #expect(decoded == compositeSlot)
+        #expect(decoded.widget_layers.count == layers.count)
+
+        // Backwards compatibility: v0.15.0 JSON without widget_layers decodes cleanly
+        let legacyJSON = #"{"id":"cpu","symbol":"cpu","title":"18%","widget_kind":"sparkline","widget_values":[12,18]}"#
+        let legacyItem = try BSKWire.decode(BSKStatusItem.self, from: Data(legacyJSON.utf8))
+        #expect(legacyItem.id == "cpu")
+        #expect(legacyItem.widget_layers.isEmpty)
+    }
+
+    @Test("v0.16.0 deep macOS telemetry fields and public IP opt-in bridge")
+    func v16DeepTelemetryAndPublicIpToggle() throws {
+        bsk_set_public_ip_enabled(0)
+        #expect(BSKTelemetrySampler.shared.isPublicIpEnabled() == false)
+        bsk_set_public_ip_enabled(1)
+        #expect(BSKTelemetrySampler.shared.isPublicIpEnabled() == true)
+        bsk_set_public_ip_enabled(0)
+        #expect(BSKTelemetrySampler.shared.isPublicIpEnabled() == false)
+
+        // Take two samples ~150ms apart to exercise IOReport delta and proc_pid_rusage delta
+        _ = BSKTelemetrySampler.shared.sample()
+        Thread.sleep(forTimeInterval: 0.15)
+        let data = BSKTelemetrySampler.shared.sampleJSON()
+        let snap = try BSKWire.decode(BSKSystemTelemetry.self, from: data)
+
+        #expect(!snap.net_interfaces.isEmpty)
+        #expect(!snap.sensors.isEmpty)
+        #expect(snap.net_public_ip.isEmpty)
+        #expect(snap.battery_low_power_mode == ProcessInfo.processInfo.isLowPowerModeEnabled)
+        #expect(snap.top_disk_procs.count <= 6)
+        #expect(snap.disk_smart_wear_pct >= -1)
     }
 }

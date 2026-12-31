@@ -70,9 +70,66 @@ public struct BSKPieSlice: Codable, Sendable, Equatable {
     }
 }
 
+/// One horizontal widget layer inside a multi-layer composite macOS menu bar icon (`BSKStatusItem.widget_layers`).
+public struct BSKWidgetLayer: Codable, Sendable, Equatable {
+    public var kind: String
+    public var symbol: String
+    public var title: String
+    public var values: [Double]
+    public var color: String
+    public var color2: String
+    public var top_text: String
+    public var bottom_text: String
+    public var pie_slices: [BSKPieSlice]
+    public var pie_donut: Bool
+
+    public init(
+        kind: String = "",
+        symbol: String = "",
+        title: String = "",
+        values: [Double] = [],
+        color: String = "",
+        color2: String = "",
+        top_text: String = "",
+        bottom_text: String = "",
+        pie_slices: [BSKPieSlice] = [],
+        pie_donut: Bool = false
+    ) {
+        self.kind = kind
+        self.symbol = symbol
+        self.title = title
+        self.values = values
+        self.color = color
+        self.color2 = color2
+        self.top_text = top_text
+        self.bottom_text = bottom_text
+        self.pie_slices = pie_slices
+        self.pie_donut = pie_donut
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, symbol, title, values, color, color2, top_text, bottom_text, pie_slices, pie_donut
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+        self.symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? ""
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.values = try c.decodeIfPresent([Double].self, forKey: .values) ?? []
+        self.color = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
+        self.color2 = try c.decodeIfPresent(String.self, forKey: .color2) ?? ""
+        self.top_text = try c.decodeIfPresent(String.self, forKey: .top_text) ?? ""
+        self.bottom_text = try c.decodeIfPresent(String.self, forKey: .bottom_text) ?? ""
+        self.pie_slices = try c.decodeIfPresent([BSKPieSlice].self, forKey: .pie_slices) ?? []
+        self.pie_donut = try c.decodeIfPresent(Bool.self, forKey: .pie_donut) ?? false
+    }
+}
+
 /// Native macOS top-right menu bar icon (`NSStatusBar.system.statusItem`).
 /// Supports SF Symbols, dynamic Retina pie/donut icons (`pie_slices`), sparklines,
 /// per-core mini bar charts, 2-line stacked labels, battery capsules, status dots,
+/// tachometers, network arrows, multi-layer composite bars (`widget_layers`),
 /// live text title, right-click/classic `NSMenu` items, and click-to-open native `NSPopover` views.
 public struct BSKStatusItem: Codable, Sendable, Equatable {
     public var id: String
@@ -88,6 +145,7 @@ public struct BSKStatusItem: Codable, Sendable, Equatable {
     public var widget_color2: String
     public var widget_top_text: String
     public var widget_bottom_text: String
+    public var widget_layers: [BSKWidgetLayer]
     public var popover: BSKNode?
     public var popover_width: Double
     public var popover_height: Double
@@ -110,7 +168,8 @@ public struct BSKStatusItem: Codable, Sendable, Equatable {
         popover: BSKNode? = nil,
         popover_width: Double = 380,
         popover_height: Double = 520,
-        click_action: String = ""
+        click_action: String = "",
+        widget_layers: [BSKWidgetLayer] = []
     ) {
         self.id = id
         self.symbol = symbol
@@ -125,6 +184,7 @@ public struct BSKStatusItem: Codable, Sendable, Equatable {
         self.widget_color2 = widget_color2
         self.widget_top_text = widget_top_text
         self.widget_bottom_text = widget_bottom_text
+        self.widget_layers = widget_layers
         self.popover = popover
         self.popover_width = popover_width
         self.popover_height = popover_height
@@ -134,6 +194,7 @@ public struct BSKStatusItem: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, symbol, title, tooltip, items, pie_slices, pie_donut
         case widget_kind, widget_values, widget_color, widget_color2, widget_top_text, widget_bottom_text
+        case widget_layers
         case popover, popover_width, popover_height, click_action
     }
 
@@ -152,6 +213,7 @@ public struct BSKStatusItem: Codable, Sendable, Equatable {
         self.widget_color2 = try c.decodeIfPresent(String.self, forKey: .widget_color2) ?? ""
         self.widget_top_text = try c.decodeIfPresent(String.self, forKey: .widget_top_text) ?? ""
         self.widget_bottom_text = try c.decodeIfPresent(String.self, forKey: .widget_bottom_text) ?? ""
+        self.widget_layers = try c.decodeIfPresent([BSKWidgetLayer].self, forKey: .widget_layers) ?? []
         self.popover = try c.decodeIfPresent(BSKNode.self, forKey: .popover)
         self.popover_width = try c.decodeIfPresent(Double.self, forKey: .popover_width) ?? 380
         self.popover_height = try c.decodeIfPresent(Double.self, forKey: .popover_height) ?? 520

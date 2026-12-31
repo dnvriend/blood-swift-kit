@@ -215,6 +215,11 @@ pub fn sys_telemetry_json() -> str needs { Bridge } {
     }
 }
 
+/// Enable (`true`) or disable (`false`) opt-in background public IP & country lookup in `sys_telemetry_json()`.
+pub fn set_public_ip_enabled(enabled: bool) -> () needs { Bridge } {
+    Bridge.set_public_ip_enabled(if enabled { 1u8 } else { 0u8 })
+}
+
 /// Returns `true` if this macOS `.app` bundle is registered as a Login Item (`SMAppService.mainApp`).
 pub fn login_item_get() -> bool needs { Bridge } {
     Bridge.login_item_get() != 0u8
@@ -252,7 +257,7 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.15.0"
+    "0.16.0"
 }
 
 /// Capture the active native macOS window directly to a PNG file (no Screen Recording permission required).
