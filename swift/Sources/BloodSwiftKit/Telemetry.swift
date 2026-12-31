@@ -454,7 +454,12 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
 
         var t = BSKSystemTelemetry()
         let pi = ProcessInfo.processInfo
-        t.host_name = pi.hostName
+        var hbuf = [CChar](repeating: 0, count: 256)
+        if gethostname(&hbuf, hbuf.count) == 0 {
+            t.host_name = ccharsToString(hbuf)
+        } else {
+            t.host_name = "localhost"
+        }
         let osv = pi.operatingSystemVersion
         t.os_version = "macOS \(osv.majorVersion).\(osv.minorVersion).\(osv.patchVersion)"
         #if arch(arm64)

@@ -1,6 +1,6 @@
 Package {
     name: "blood_swift_kit"
-    version: "0.16.0"
+    version: "0.16.1"
     src: "src"
     caps: []
     test_caps: []
