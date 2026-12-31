@@ -566,12 +566,7 @@ public final class BSKAsyncExecPool: @unchecked Sendable {
                 bskSharedEventQueue.pushEvent(
                     BSKEvent(action: "async_exec_done", value: tag, number: Int64(exitCode))
                 )
-                CFRunLoopWakeUp(CFRunLoopGetMain())
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        BSKHost.shared.wakeRunLoop()
-                    }
-                }
+                BSKHost.wakeRunLoop()
             }
         }
         return true

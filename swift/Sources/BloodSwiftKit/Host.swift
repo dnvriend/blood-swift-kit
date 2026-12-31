@@ -45,6 +45,7 @@ public protocol BSKAppHandler: AnyObject {
     func present(data: Data, window: NSWindow)
     func canClose() -> Bool
     func willClose()
+    func willShowWindow()
 }
 
 public extension BSKAppHandler {
@@ -208,8 +209,10 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Wake `pumpNextEvent()` immediately from any thread when background work finishes.
-    nonisolated public func wakeRunLoop() {
-        CFRunLoopWakeUp(CFRunLoopGetMain())
+    /// Uses `CFRunLoopPerformBlock` + `CFRunLoopWakeUp` instead of `DispatchQueue.main.async`
+    /// so nested main-runloop pumps (including `@MainActor` callers) wake in < 1 ms without
+    /// waiting on the serial main GCD queue.
+    nonisolated public static func wakeRunLoop() {
         let postAppEvent: @MainActor () -> Void = {
             guard let app = NSApp else { return }
             if let ev = NSEvent.otherEvent(
@@ -223,16 +226,22 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 data1: BSKHost.wakeupData1,
                 data2: 0
             ) {
-                app.postEvent(ev, atStart: false)
+                app.postEvent(ev, atStart: true)
             }
         }
         if Thread.isMainThread {
             MainActor.assumeIsolated { postAppEvent() }
         } else {
-            DispatchQueue.main.async {
+            let mainRL = CFRunLoopGetMain()
+            CFRunLoopPerformBlock(mainRL, CFRunLoopMode.commonModes.rawValue) {
                 MainActor.assumeIsolated { postAppEvent() }
             }
+            CFRunLoopWakeUp(mainRL)
         }
+    }
+
+    nonisolated public func wakeRunLoop() {
+        Self.wakeRunLoop()
     }
 
     /// Register a custom `BSKAppHandler` before Blood calls `bsk_present`.
