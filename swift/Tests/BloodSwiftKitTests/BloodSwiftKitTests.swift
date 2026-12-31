@@ -6,10 +6,10 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.17.1")
+    @Test("Version returns packed 0.17.2")
     func versionCheck() {
-        #expect(bsk_version() == 0x001101)
-        #expect(bsk_version() == 4353)
+        #expect(bsk_version() == 0x001102)
+        #expect(bsk_version() == 4354)
         "silent".withCString { cstr in
             let played = bsk_play_sound(UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self), 6)
             #expect(played == 0)
@@ -1038,5 +1038,16 @@ struct BloodSwiftKitTests {
         // Calling showWindow() immediately flushes latestWindow into store.state.
         BSKHost.shared.showWindow()
         #expect(handler.store.state.root.label == "Updated While Hidden")
+    }
+
+    @Test("v0.17.2 alarm popup supports 4+ pipe-delimited buttons including Disable Alarm")
+    func v172AlarmPopupMultiButton() {
+        let btns = bskParseAlarmButtons("Open Dashboard", "Snooze 15m", "Dismiss|Disable Alarm")
+        #expect(btns == ["Open Dashboard", "Snooze 15m", "Dismiss", "Disable Alarm"])
+        #expect(bskAlarmModalChoice(.alertFirstButtonReturn, buttonCount: btns.count) == 1)
+        #expect(bskAlarmModalChoice(.alertSecondButtonReturn, buttonCount: btns.count) == 2)
+        #expect(bskAlarmModalChoice(.alertThirdButtonReturn, buttonCount: btns.count) == 3)
+        #expect(bskAlarmModalChoice(NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3), buttonCount: btns.count) == 4)
+        #expect(bskAlarmModalChoice(NSApplication.ModalResponse(rawValue: 999), buttonCount: btns.count) == 0)
     }
 }

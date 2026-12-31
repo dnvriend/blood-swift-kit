@@ -167,10 +167,36 @@ public func bsk_notify_ex(
     }
 }
 
+/// Parse button labels for `bsk_alarm_popup`. `b3` may contain pipe-delimited extra buttons
+/// (e.g. `"Dismiss|Disable Alarm"`) so callers can render 4+ buttons without changing C ABI.
+internal func bskParseAlarmButtons(_ b1: String, _ b2: String, _ b3: String) -> [String] {
+    var out: [String] = []
+    let p1 = b1.trimmingCharacters(in: .whitespacesAndNewlines)
+    out.append(p1.isEmpty ? "OK" : p1)
+    let p2 = b2.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !p2.isEmpty { out.append(p2) }
+    for part in b3.split(separator: "|") {
+        let p = String(part).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !p.isEmpty { out.append(p) }
+    }
+    return out
+}
+
+/// Map an `NSAlert.runModal()` response back to a 1-based button index (`0` if dismissed).
+internal func bskAlarmModalChoice(_ resp: NSApplication.ModalResponse, buttonCount: Int) -> UInt8 {
+    let base = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    let delta = resp.rawValue - base
+    if delta >= 0 && delta < buttonCount {
+        return UInt8(min(255, delta + 1))
+    }
+    return 0
+}
+
 /// Show a high-visibility floating macOS alarm popup (`NSAlert` at `.floating` window level)
 /// that brings itself to the foreground even in `LSUIElement` menu-bar-only apps.
 /// `severity`: `0 = informational`, `1 = warning`, `2 = critical`.
-/// Returns `1`, `2`, or `3` matching the clicked button (`0` if dismissed).
+/// `btn3` may contain pipe-delimited extra buttons (e.g. `"Dismiss|Disable Alarm"` -> buttons 3 & 4).
+/// Returns 1-based index (`1`, `2`, `3`, `4`, ...) matching the clicked button (`0` if dismissed).
 @_cdecl("bsk_alarm_popup")
 public func bsk_alarm_popup(
     _ titlePtr: UnsafePointer<UInt8>?, _ titleLen: Int,
@@ -186,9 +212,10 @@ public func bsk_alarm_popup(
         let title = decodeSystemUTF8(titlePtr, titleLen)
         let subtitle = decodeSystemUTF8(subPtr, subLen)
         let body = decodeSystemUTF8(bodyPtr, bodyLen)
-        let b1 = decodeSystemUTF8(btn1Ptr, btn1Len).trimmingCharacters(in: .whitespacesAndNewlines)
-        let b2 = decodeSystemUTF8(btn2Ptr, btn2Len).trimmingCharacters(in: .whitespacesAndNewlines)
-        let b3 = decodeSystemUTF8(btn3Ptr, btn3Len).trimmingCharacters(in: .whitespacesAndNewlines)
+        let b1 = decodeSystemUTF8(btn1Ptr, btn1Len)
+        let b2 = decodeSystemUTF8(btn2Ptr, btn2Len)
+        let b3 = decodeSystemUTF8(btn3Ptr, btn3Len)
+        let buttons = bskParseAlarmButtons(b1, b2, b3)
         let soundName = decodeSystemUTF8(soundPtr, soundLen).trimmingCharacters(in: .whitespacesAndNewlines)
         let lowerSound = soundName.lowercased()
         if !soundName.isEmpty && lowerSound != "none" && lowerSound != "silent" {
@@ -208,15 +235,16 @@ public func bsk_alarm_popup(
             } else {
                 alert.alertStyle = .informational
             }
-            alert.addButton(withTitle: b1.isEmpty ? "OK" : b1)
-            if !b2.isEmpty { alert.addButton(withTitle: b2) }
-            if !b3.isEmpty { alert.addButton(withTitle: b3) }
+            for (idx, label) in buttons.enumerated() {
+                let btn = alert.addButton(withTitle: label)
+                let lo = label.lowercased()
+                if idx >= 2 && (lo.hasPrefix("disable") || lo.hasPrefix("delete") || lo.hasPrefix("remove")) {
+                    btn.hasDestructiveAction = true
+                }
+            }
             alert.window.level = .floating
             let resp = alert.runModal()
-            if resp == .alertFirstButtonReturn { return 1 }
-            if resp == .alertSecondButtonReturn { return 2 }
-            if resp == .alertThirdButtonReturn { return 3 }
-            return 0
+            return bskAlarmModalChoice(resp, buttonCount: buttons.count)
         }
     }
 }

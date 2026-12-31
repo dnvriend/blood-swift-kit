@@ -172,8 +172,9 @@ pub fn notify_ex(title: str, subtitle: str, body: str, sound_name: str, urgency:
     )
 }
 
-/// Show a high-visibility floating macOS alarm popup (`NSAlert` at `.floating` window level) with up to 3 buttons.
-/// `severity`: `0 = info`, `1 = warning`, `2 = critical`. Returns clicked button index `1`, `2`, `3`, or `0`.
+/// Show a high-visibility floating macOS alarm popup (`NSAlert` at `.floating` window level) with 3+ buttons.
+/// `tertiary_btn` may contain pipe-delimited extra buttons (e.g. `"Dismiss|Disable Alarm"` -> returns `3` or `4`).
+/// `severity`: `0 = info`, `1 = warning`, `2 = critical`. Returns clicked 1-based button index or `0`.
 pub fn alarm_popup(
     title: str,
     subtitle: str,
@@ -286,7 +287,7 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.17.1"
+    "0.17.2"
 }
 
 /// Capture the active native macOS window directly to a PNG file (no Screen Recording permission required).
