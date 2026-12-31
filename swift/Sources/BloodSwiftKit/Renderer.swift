@@ -9,6 +9,7 @@ import SwiftUI
 public final class BSKTreeHandler: BSKAppHandler {
     public var windowConfig: BSKWindowConfig
     public let store: BSKStore<BSKWindow>
+    public private(set) var latestWindow: BSKWindow
 
     public init(initial: BSKWindow = BSKWindow()) {
         self.windowConfig = BSKWindowConfig(
@@ -22,6 +23,7 @@ public final class BSKTreeHandler: BSKAppHandler {
             menuBarOnly: initial.menu_bar_only
         )
         self.store = BSKStore(initial: initial)
+        self.latestWindow = initial
     }
 
     public func makeContentView(emit: @escaping BSKEmit) -> NSView {
@@ -32,16 +34,31 @@ public final class BSKTreeHandler: BSKAppHandler {
     }
 
     public func present(data: Data, window: NSWindow) {
-        if let decoded = try? BSKWire.decode(BSKWindow.self, from: data) {
-            store.state = decoded
+        guard let decoded = try? BSKWire.decode(BSKWindow.self, from: data) else { return }
+        latestWindow = decoded
+        if window.title != decoded.title {
             window.title = decoded.title
-            BSKHost.shared.captureKeys = decoded.capture_keys
-            BSKHost.shared.syncAppearance(decoded.appearance)
-            if !decoded.menus.isEmpty {
-                BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
-            }
-            BSKHost.shared.syncStatusItems(primary: decoded.status_item, items: decoded.status_items, store: store)
-            BSKHost.shared.syncPanels(decoded.panels, store: store)
+        }
+        BSKHost.shared.captureKeys = decoded.capture_keys
+        BSKHost.shared.syncAppearance(decoded.appearance)
+        BSKHost.shared.syncControlSize(decoded.control_size)
+        if !decoded.menus.isEmpty {
+            BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
+        }
+        BSKHost.shared.syncStatusItems(primary: decoded.status_item, items: decoded.status_items, store: store)
+        BSKHost.shared.syncPanels(decoded.panels, store: store)
+
+        // Hidden main window gating: only publish into store.state when the main window,
+        // a sheet, or a floating panel is actually visible on screen (0 SwiftUI layout work while hidden).
+        let needsStoreUpdate = window.isVisible || !decoded.panels.isEmpty || decoded.sheet != nil
+        if needsStoreUpdate && store.state != decoded {
+            store.state = decoded
+        }
+    }
+
+    public func willShowWindow() {
+        if store.state != latestWindow {
+            store.state = latestWindow
         }
     }
 }
@@ -82,29 +99,17 @@ struct BSKPanelRootView: View {
 }
 
 struct BSKStatusPopoverRootView: View {
-    let slotId: String
-    @ObservedObject var store: BSKStore<BSKWindow>
-
-    private var popoverNode: BSKNode? {
-        if !store.state.status_items.isEmpty {
-            if let found = store.state.status_items.enumerated().first(where: { (idx, it) in
-                let sid = it.id.isEmpty ? "item_\(idx)" : it.id
-                return sid == slotId
-            })?.element.popover {
-                return found
-            }
-        }
-        return store.state.status_item?.popover
-    }
+    @ObservedObject var popoverStore: BSKSlotPopoverStore
+    let mainStore: BSKStore<BSKWindow>
 
     var body: some View {
-        if let root = popoverNode {
-            BSKNodeView(node: root, store: store)
-                .font(store.state.control_size == "small" ? .system(size: 12) : nil)
-                .controlSize(bskControlSize(store.state.control_size))
+        if let root = popoverStore.node {
+            BSKNodeView(node: root, store: mainStore)
+                .font(popoverStore.controlSize == "small" ? .system(size: 12) : nil)
+                .controlSize(bskControlSize(popoverStore.controlSize))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color(nsColor: .windowBackgroundColor))
-                .preferredColorScheme(bskColorScheme(store.state.appearance))
+                .preferredColorScheme(bskColorScheme(popoverStore.appearance))
         } else {
             EmptyView()
         }

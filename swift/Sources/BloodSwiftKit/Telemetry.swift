@@ -378,6 +378,23 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
     public static let shared = BSKTelemetrySampler()
 
     private let lock = NSLock()
+    private let cacheLock = NSLock()
+    private let bgQueue = DispatchQueue(label: "bsk.telemetry", qos: .utility)
+    private var bgTimer: DispatchSourceTimer?
+    private var cachedJSONData: Data = Data()
+
+    // Static hardware identity (sampled ONCE on init)
+    private let staticHostName: String
+    private let staticOsVersion: String
+    private let staticArch: String
+    private let staticCpuModel: String
+    private let staticCpuLogicalCores: Int
+    private let staticCpuPCores: Int
+    private let staticCpuECores: Int
+    private let staticRamTotalBytes: UInt64
+    private let staticRamTotalGB: Double
+    private let staticPageSize: UInt64
+
     private var prevCoreTicks: [[UInt32]] = []
     private var prevDiskReadBytes: UInt64 = 0
     private var prevDiskWriteBytes: UInt64 = 0
@@ -411,11 +428,19 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
     private var pCoreFreqTableMHz: [Int] = []
     private var pmgrChecked = false
 
-    // Cached NVMe SMART (refreshed at most every 30s)
-    private var lastSmartTime: CFAbsoluteTime = 0
+    // Slow-tier caches (refreshed every 10s: mounted volumes, NVMe SMART, Bluetooth HID)
+    private var lastSlowRefreshTime: CFAbsoluteTime = 0
+    private var cachedVolumes: [BSKDiskVolume] = []
     private var cachedSmartStatus: String = ""
     private var cachedSmartWearPct: Int = -1
     private var cachedSmartTempC: Int = 0
+    private var cachedBluetoothDevices: [BSKBluetoothDevice] = []
+
+    // Medium-tier cache (refreshed every 2s: top processes)
+    private var lastProcRefreshTime: CFAbsoluteTime = 0
+    private var cachedTopCpuProcs: [BSKTopProcess] = []
+    private var cachedTopMemProcs: [BSKTopProcess] = []
+    private var cachedTopDiskProcs: [BSKTopProcess] = []
 
     // Background connectivity ping & opt-in public IP (dedicated lock, never blocks sample())
     private let netProbeLock = NSLock()
@@ -427,7 +452,35 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
     private var lastNetProbeTime: CFAbsoluteTime = 0
     private var netProbeInFlight: Bool = false
 
-    private init() {}
+    private init() {
+        var hbuf = [CChar](repeating: 0, count: 256)
+        if gethostname(&hbuf, hbuf.count) == 0 {
+            let prefix = hbuf.prefix { $0 != 0 }
+            self.staticHostName = String(decoding: prefix.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        } else {
+            self.staticHostName = "localhost"
+        }
+        let osv = ProcessInfo.processInfo.operatingSystemVersion
+        self.staticOsVersion = "macOS \(osv.majorVersion).\(osv.minorVersion).\(osv.patchVersion)"
+        #if arch(arm64)
+        self.staticArch = "arm64"
+        #else
+        self.staticArch = "x86_64"
+        #endif
+
+        self.staticCpuModel = Self.readSysctlString("machdep.cpu.brand_string")
+        self.staticCpuLogicalCores = Int(Self.readSysctlInt64("hw.ncpu"))
+        self.staticCpuPCores = Int(Self.readSysctlInt64("hw.perflevel0.logicalcpu"))
+        self.staticCpuECores = Int(Self.readSysctlInt64("hw.perflevel1.logicalcpu"))
+
+        let totalBytes = UInt64(max(0, Self.readSysctlInt64("hw.memsize")))
+        let gib = 1024.0 * 1024.0 * 1024.0
+        self.staticRamTotalBytes = totalBytes
+        self.staticRamTotalGB = ((Double(totalBytes) / gib) * 100.0).rounded() / 100.0
+
+        let ps = Self.readSysctlInt64("hw.pagesize")
+        self.staticPageSize = UInt64(ps > 0 ? ps : Int64(getpagesize()))
+    }
 
     public func setPublicIpEnabled(_ enabled: Bool) {
         netProbeLock.lock()
@@ -440,6 +493,21 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
             lastNetProbeTime = 0
         }
         netProbeLock.unlock()
+
+        if changed {
+            cacheLock.lock()
+            let running = (bgTimer != nil)
+            cacheLock.unlock()
+            if running {
+                bgQueue.async { [weak self] in
+                    guard let self else { return }
+                    let data = self.sampleJSON()
+                    self.cacheLock.lock()
+                    self.cachedJSONData = data
+                    self.cacheLock.unlock()
+                }
+            }
+        }
     }
 
     public func isPublicIpEnabled() -> Bool {
@@ -448,37 +516,75 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         return publicIpEnabled
     }
 
+    /// Instant non-blocking cached telemetry JSON for `bsk_sys_telemetry_json()`.
+    /// Performs one fast synchronous initial sample on the very first call, then starts a 1.0s
+    /// background `DispatchSourceTimer` on `bsk.telemetry` (`qos: .utility`) so all subsequent calls
+    /// simply copy cached `Data` under `cacheLock` (<0.05 ms, zero syscalls on main thread).
+    public func cachedSampleJSON() -> Data {
+        cacheLock.lock()
+        if !cachedJSONData.isEmpty {
+            let data = cachedJSONData
+            if bgTimer == nil {
+                startBackgroundTimerLocked()
+            }
+            cacheLock.unlock()
+            return data
+        }
+        cacheLock.unlock()
+
+        let initial = sampleJSON()
+
+        cacheLock.lock()
+        cachedJSONData = initial
+        startBackgroundTimerLocked()
+        let data = cachedJSONData
+        cacheLock.unlock()
+        return data
+    }
+
+    private func startBackgroundTimerLocked() {
+        guard bgTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: bgQueue)
+        timer.schedule(deadline: .now() + 1.0, repeating: 1.0, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            autoreleasepool {
+                let data = self.sampleJSON()
+                self.cacheLock.lock()
+                self.cachedJSONData = data
+                self.cacheLock.unlock()
+            }
+        }
+        bgTimer = timer
+        timer.resume()
+    }
+
     public func sample() -> BSKSystemTelemetry {
         lock.lock()
         defer { lock.unlock() }
 
+        let now = CFAbsoluteTimeGetCurrent()
         var t = BSKSystemTelemetry()
-        let pi = ProcessInfo.processInfo
-        var hbuf = [CChar](repeating: 0, count: 256)
-        if gethostname(&hbuf, hbuf.count) == 0 {
-            t.host_name = ccharsToString(hbuf)
-        } else {
-            t.host_name = "localhost"
-        }
-        let osv = pi.operatingSystemVersion
-        t.os_version = "macOS \(osv.majorVersion).\(osv.minorVersion).\(osv.patchVersion)"
-        #if arch(arm64)
-        t.arch = "arm64"
-        #else
-        t.arch = "x86_64"
-        #endif
-        t.uptime_s = Int64(pi.systemUptime)
+        t.host_name = staticHostName
+        t.os_version = staticOsVersion
+        t.arch = staticArch
+        t.uptime_s = Int64(ProcessInfo.processInfo.systemUptime)
+
+        let refreshSlow = (lastSlowRefreshTime == 0 || (now - lastSlowRefreshTime) >= 10.0)
 
         sampleCPU(into: &t)
         sampleGPU(into: &t)
         sampleMemory(into: &t)
-        sampleDisk(into: &t)
+        sampleDisk(into: &t, now: now, refreshSlow: refreshSlow)
         sampleNetwork(into: &t)
         sampleBattery(into: &t)
         sampleSensors(into: &t)
         sampleIOReportPowerAndFreq(into: &t)
-        sampleBluetoothHID(into: &t)
-        sampleTopProcesses(into: &t)
+        sampleBluetoothHID(into: &t, refreshSlow: refreshSlow)
+        if refreshSlow {
+            lastSlowRefreshTime = now
+        }
+        sampleTopProcesses(into: &t, now: now)
         return t
     }
 
@@ -487,22 +593,26 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         return BSKWire.encode(snap)
     }
 
-    private func ccharsToString(_ buf: [CChar]) -> String {
+    private static func ccharsToStringStatic(_ buf: [CChar]) -> String {
         let prefix = buf.prefix { $0 != 0 }
         return String(decoding: prefix.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
+    private func ccharsToString(_ buf: [CChar]) -> String {
+        Self.ccharsToStringStatic(buf)
+    }
+
     // MARK: - Sysctl helpers
 
-    private func sysctlString(_ name: String) -> String {
+    private static func readSysctlString(_ name: String) -> String {
         var size: Int = 0
         guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return "" }
         var buf = [CChar](repeating: 0, count: size)
         guard sysctlbyname(name, &buf, &size, nil, 0) == 0 else { return "" }
-        return ccharsToString(buf)
+        return ccharsToStringStatic(buf)
     }
 
-    private func sysctlInt64(_ name: String) -> Int64 {
+    private static func readSysctlInt64(_ name: String) -> Int64 {
         var val: Int64 = 0
         var size = MemoryLayout<Int64>.size
         if sysctlbyname(name, &val, &size, nil, 0) == 0 {
@@ -516,13 +626,21 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         return 0
     }
 
+    private func sysctlString(_ name: String) -> String {
+        Self.readSysctlString(name)
+    }
+
+    private func sysctlInt64(_ name: String) -> Int64 {
+        Self.readSysctlInt64(name)
+    }
+
     // MARK: - CPU (Mach host_processor_info + getloadavg)
 
     private func sampleCPU(into t: inout BSKSystemTelemetry) {
-        t.cpu_model = sysctlString("machdep.cpu.brand_string")
-        t.cpu_logical_cores = Int(sysctlInt64("hw.ncpu"))
-        t.cpu_p_cores = Int(sysctlInt64("hw.perflevel0.logicalcpu"))
-        t.cpu_e_cores = Int(sysctlInt64("hw.perflevel1.logicalcpu"))
+        t.cpu_model = staticCpuModel
+        t.cpu_logical_cores = staticCpuLogicalCores
+        t.cpu_p_cores = staticCpuPCores
+        t.cpu_e_cores = staticCpuECores
 
         var loads: [Double] = [0, 0, 0]
         if getloadavg(&loads, 3) == 3 {
@@ -648,9 +766,9 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
     // MARK: - Memory (Mach VM64 + Swap + Pressure)
 
     private func sampleMemory(into t: inout BSKSystemTelemetry) {
-        let totalBytes = UInt64(max(0, sysctlInt64("hw.memsize")))
+        let totalBytes = staticRamTotalBytes
         let gib = 1024.0 * 1024.0 * 1024.0
-        t.ram_total_gb = ((Double(totalBytes) / gib) * 100.0).rounded() / 100.0
+        t.ram_total_gb = staticRamTotalGB
 
         var vmStats = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
@@ -660,8 +778,7 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
             }
         }
         if kr == KERN_SUCCESS {
-            let ps = sysctlInt64("hw.pagesize")
-            let pageSize = UInt64(ps > 0 ? ps : Int64(getpagesize()))
+            let pageSize = staticPageSize
             let active = UInt64(vmStats.active_count) * pageSize
             let wired = UInt64(vmStats.wire_count) * pageSize
             let compressed = UInt64(vmStats.compressor_page_count) * pageSize
@@ -700,9 +817,9 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         }
     }
 
-    // MARK: - Disk (IOBlockStorageDriver + Mounted Volumes + NVMe SMART)
+    // MARK: - Disk (IOBlockStorageDriver + POSIX statfs Volumes + NVMe SMART)
 
-    private func sampleDisk(into t: inout BSKSystemTelemetry) {
+    private func sampleDisk(into t: inout BSKSystemTelemetry, now: CFAbsoluteTime, refreshSlow: Bool) {
         var readBytes: UInt64 = 0
         var writeBytes: UInt64 = 0
         if let matching = IOServiceMatching("IOBlockStorageDriver") {
@@ -726,7 +843,6 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
             }
         }
 
-        let now = CFAbsoluteTimeGetCurrent()
         let gib = 1024.0 * 1024.0 * 1024.0
         t.disk_total_read_gb = ((Double(readBytes) / gib) * 10.0).rounded() / 10.0
         t.disk_total_write_gb = ((Double(writeBytes) / gib) * 10.0).rounded() / 10.0
@@ -743,47 +859,48 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         prevDiskWriteBytes = writeBytes
         prevDiskTime = now
 
-        let keys: [URLResourceKey] = [
-            .volumeNameKey,
-            .volumeTotalCapacityKey,
-            .volumeAvailableCapacityKey,
-            .volumeAvailableCapacityForImportantUsageKey,
-            .volumeIsInternalKey,
-            .volumeIsLocalKey,
-        ]
-        if let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) {
-            var vols: [BSKDiskVolume] = []
-            for url in urls {
-                guard let rv = try? url.resourceValues(forKeys: Set(keys)),
-                      let tot = rv.volumeTotalCapacity, tot > 0 else { continue }
-                let availImportant = rv.volumeAvailableCapacityForImportantUsage
-                let avail = availImportant.map { Int($0) } ?? (rv.volumeAvailableCapacity ?? 0)
-                let used = max(0, tot - avail)
-                let totGB = ((Double(tot) / gib) * 10.0).rounded() / 10.0
-                let usedGB = ((Double(used) / gib) * 10.0).rounded() / 10.0
-                let freeGB = ((Double(avail) / gib) * 10.0).rounded() / 10.0
-                let pct = ((Double(used) / Double(tot)) * 1000.0).rounded() / 10.0
-                vols.append(BSKDiskVolume(
-                    name: rv.volumeName ?? url.lastPathComponent,
-                    mount: url.path,
-                    total_gb: totGB,
-                    used_gb: usedGB,
-                    free_gb: freeGB,
-                    used_pct: pct,
-                    is_internal: rv.volumeIsInternal ?? false
-                ))
+        // Mounted volumes (POSIX statfs — ZERO CacheDelete XPC!) & NVMe SMART cached every 10s
+        if refreshSlow {
+            let metaKeys: [URLResourceKey] = [
+                .volumeNameKey,
+                .volumeIsInternalKey,
+                .volumeIsLocalKey,
+            ]
+            if let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: metaKeys, options: [.skipHiddenVolumes]) {
+                var vols: [BSKDiskVolume] = []
+                for url in urls {
+                    var st = statfs()
+                    guard statfs(url.path, &st) == 0 else { continue }
+                    let blockSize = UInt64(st.f_bsize)
+                    let totalBytes = UInt64(st.f_blocks) &* blockSize
+                    guard totalBytes > 0 else { continue }
+                    let availBytes = UInt64(st.f_bavail) &* blockSize
+                    let usedBytes = totalBytes > availBytes ? (totalBytes - availBytes) : 0
+                    let rv = try? url.resourceValues(forKeys: Set(metaKeys))
+                    let totGB = ((Double(totalBytes) / gib) * 10.0).rounded() / 10.0
+                    let usedGB = ((Double(usedBytes) / gib) * 10.0).rounded() / 10.0
+                    let freeGB = ((Double(availBytes) / gib) * 10.0).rounded() / 10.0
+                    let pct = ((Double(usedBytes) / Double(totalBytes)) * 1000.0).rounded() / 10.0
+                    vols.append(BSKDiskVolume(
+                        name: rv?.volumeName ?? url.lastPathComponent,
+                        mount: url.path,
+                        total_gb: totGB,
+                        used_gb: usedGB,
+                        free_gb: freeGB,
+                        used_pct: pct,
+                        is_internal: rv?.volumeIsInternal ?? false
+                    ))
+                }
+                cachedVolumes = vols
             }
-            t.volumes = vols
-        }
 
-        // NVMe SMART health (cached 30s to avoid creating user clients on every 1Hz tick)
-        if lastSmartTime == 0 || (now - lastSmartTime) >= 30.0 {
             let smart = readNVMeSMART()
             cachedSmartStatus = smart.status
             cachedSmartWearPct = smart.wearPct
             cachedSmartTempC = smart.tempC
-            lastSmartTime = now
         }
+
+        t.volumes = cachedVolumes
         t.disk_smart_status = cachedSmartStatus
         t.disk_smart_wear_pct = cachedSmartWearPct
         t.disk_smart_temp_c = cachedSmartTempC
@@ -1763,9 +1880,13 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         return (readings, fans)
     }
 
-    // MARK: - Bluetooth HID & AirPods Peripherals (Zero TCC prompt via IOKit + Bluetooth plist)
+    // MARK: - Bluetooth HID & AirPods Peripherals (Zero TCC prompt via IOKit + Bluetooth plist, cached 10s)
 
-    private func sampleBluetoothHID(into t: inout BSKSystemTelemetry) {
+    private func sampleBluetoothHID(into t: inout BSKSystemTelemetry, refreshSlow: Bool) {
+        guard refreshSlow else {
+            t.bluetooth_devices = cachedBluetoothDevices
+            return
+        }
         var devicesByName: [String: BSKBluetoothDevice] = [:]
         var order: [String] = []
 
@@ -1865,7 +1986,8 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
             }
         }
 
-        t.bluetooth_devices = order.compactMap { devicesByName[$0] }
+        cachedBluetoothDevices = order.compactMap { devicesByName[$0] }
+        t.bluetooth_devices = cachedBluetoothDevices
     }
 
     private static func summarizeBudBattery(left: Int, right: Int, casePct: Int) -> Int {
@@ -1876,10 +1998,15 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         return 0
     }
 
-    // MARK: - Top Processes (In-Process libproc + proc_pid_rusage RUSAGE_INFO_V4 — Zero ps Spawn)
+    // MARK: - Top Processes (In-Process libproc + proc_pid_rusage RUSAGE_INFO_V4 — Zero ps Spawn, cached 2s)
 
-    private func sampleTopProcesses(into t: inout BSKSystemTelemetry) {
-        let now = CFAbsoluteTimeGetCurrent()
+    private func sampleTopProcesses(into t: inout BSKSystemTelemetry, now: CFAbsoluteTime) {
+        if lastProcRefreshTime > 0 && (now - lastProcRefreshTime) < 2.0 {
+            t.top_cpu_procs = cachedTopCpuProcs
+            t.top_mem_procs = cachedTopMemProcs
+            t.top_disk_procs = cachedTopDiskProcs
+            return
+        }
         let dtSec = (prevProcTime > 0 && now > prevProcTime) ? (now - prevProcTime) : 0.0
         let dtNs = dtSec * 1_000_000_000.0
 
@@ -1942,18 +2069,24 @@ public final class BSKTelemetrySampler: @unchecked Sendable {
         prevProcCpuNs = newCpuNs
         prevProcDiskBytes = newDiskBytes
         prevProcTime = now
+        lastProcRefreshTime = now
 
-        t.top_cpu_procs = Array(items.sorted { $0.cpu_pct > $1.cpu_pct }.prefix(6))
-        t.top_mem_procs = Array(items.sorted { $0.mem_mb > $1.mem_mb }.prefix(6))
-        t.top_disk_procs = Array(items.filter { $0.disk_bps > 0 }.sorted { $0.disk_bps > $1.disk_bps }.prefix(6))
+        cachedTopCpuProcs = Array(items.sorted { $0.cpu_pct > $1.cpu_pct }.prefix(6))
+        cachedTopMemProcs = Array(items.sorted { $0.mem_mb > $1.mem_mb }.prefix(6))
+        cachedTopDiskProcs = Array(items.filter { $0.disk_bps > 0 }.sorted { $0.disk_bps > $1.disk_bps }.prefix(6))
+
+        t.top_cpu_procs = cachedTopCpuProcs
+        t.top_mem_procs = cachedTopMemProcs
+        t.top_disk_procs = cachedTopDiskProcs
     }
 }
 
 /// Sample native macOS hardware telemetry as JSON (`bsk_read_result` retrieves the bytes).
+/// Backed by a lazy 1.0s background `DispatchSourceTimer` so main-thread calls copy cached JSON in <0.05 ms.
 @_cdecl("bsk_sys_telemetry_json")
 public func bsk_sys_telemetry_json() -> UInt64 {
     autoreleasepool {
-        let data = BSKTelemetrySampler.shared.sampleJSON()
+        let data = BSKTelemetrySampler.shared.cachedSampleJSON()
         MainActor.assumeIsolated {
             BSKHost.shared.lastResultData = data
         }

@@ -36,18 +36,30 @@ public enum BSKWire {
     }
 }
 
-/// FIFO queue of serialized event payloads waiting to be drained by Blood.
-public final class BSKEventQueue {
+/// Thread-safe FIFO queue of serialized event payloads waiting to be drained by Blood.
+public final class BSKEventQueue: @unchecked Sendable {
+    private let lock = NSLock()
     private var items: [Data] = []
 
     public init() {}
 
-    public var isEmpty: Bool { items.isEmpty }
-    public var count: Int { items.count }
+    public var isEmpty: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.isEmpty
+    }
+
+    public var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.count
+    }
 
     public func push(_ data: Data) {
         guard !data.isEmpty else { return }
+        lock.lock()
         items.append(data)
+        lock.unlock()
     }
 
     public func pushEvent(_ event: BSKEvent) {
@@ -55,11 +67,15 @@ public final class BSKEventQueue {
     }
 
     public func peekLength() -> UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
         guard let first = items.first else { return 0 }
         return UInt64(first.count)
     }
 
     public func popData(expectedLength: Int) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
         guard let first = items.first, first.count == expectedLength else { return nil }
         items.removeFirst()
         return first
@@ -72,6 +88,12 @@ public final class BSKEventQueue {
     }
 
     public func clear() {
+        lock.lock()
         items.removeAll()
+        lock.unlock()
     }
 }
+
+/// Shared non-isolated event queue backing `BSKHost.shared.queue` so background threads
+/// (e.g. `bsk_spawn_async`) can enqueue completion events safely before waking the main runloop.
+internal let bskSharedEventQueue = BSKEventQueue()

@@ -105,6 +105,14 @@ pub extern service Bridge {
     fn popover_close() -> () = "bsk_popover_close"
     fn sys_telemetry_json() -> u64 = "bsk_sys_telemetry_json"
     fn set_public_ip_enabled(enabled: u8) -> () = "bsk_set_public_ip_enabled"
+    fn spawn_async(
+        tag: [u8],
+        program: [u8],
+        args_json: [u8],
+        env_json: [u8],
+        timeout_ms: u64,
+    ) -> u8 = "bsk_spawn_async"
+    fn take_async_result(tag: [u8]) -> u64 = "bsk_take_async_result"
     fn login_item_get() -> u8 = "bsk_login_item_get"
     fn login_item_set(enabled: u8) -> u8 = "bsk_login_item_set"
     fn open_url(url: [u8]) -> u8 = "bsk_open_url"

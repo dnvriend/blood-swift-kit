@@ -220,6 +220,35 @@ pub fn set_public_ip_enabled(enabled: bool) -> () needs { Bridge } {
     Bridge.set_public_ip_enabled(if enabled { 1u8 } else { 0u8 })
 }
 
+/// Spawn a subprocess asynchronously on a background utility queue without blocking AppKit's main runloop.
+/// Prevents duplicate concurrent spawns for the same `tag` (returns `false` if already running or invalid).
+/// When finished, emits `EventEnvelope { action: "async_exec_done", value: tag, number: exit_code }`.
+pub fn spawn_async(
+    tag: str,
+    program: str,
+    args: Vec<str>,
+    env_pairs: Vec<str>,
+    timeout_ms: u64,
+) -> bool needs { Bridge } {
+    let args_json = std.json.encode(args)
+    let env_json = std.json.encode(env_pairs)
+    Bridge.spawn_async(
+        std.bytes.of_str(tag),
+        std.bytes.of_str(program),
+        std.bytes.of_str(args_json),
+        std.bytes.of_str(env_json),
+        timeout_ms,
+    ) != 0u8
+}
+
+/// Retrieve and remove the captured stdout+stderr output for a completed `spawn_async` tag.
+pub fn take_async_result(tag: str) -> str needs { Bridge } {
+    match read_result_str(Bridge.take_async_result(std.bytes.of_str(tag))) {
+        .Some(s) => s,
+        .None => "",
+    }
+}
+
 /// Returns `true` if this macOS `.app` bundle is registered as a Login Item (`SMAppService.mainApp`).
 pub fn login_item_get() -> bool needs { Bridge } {
     Bridge.login_item_get() != 0u8
@@ -257,7 +286,7 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.16.1"
+    "0.17.0"
 }
 
 /// Capture the active native macOS window directly to a PNG file (no Screen Recording permission required).

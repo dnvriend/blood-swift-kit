@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import ServiceManagement
 @preconcurrency import UserNotifications
@@ -356,6 +357,288 @@ public func bsk_login_item_set(_ enabled: UInt8) -> UInt8 {
         } catch {
             return 0
         }
+    }
+}
+
+/// Non-blocking async subprocess runner pool (concurrent utility queue, per-tag deduplication,
+/// asynchronous pipe draining to prevent 64KB buffer deadlocks, and timeout termination).
+public final class BSKAsyncExecPool: @unchecked Sendable {
+    public static let shared = BSKAsyncExecPool()
+
+    private let lock = NSLock()
+    private let workQueue = DispatchQueue(label: "bsk.async.exec", qos: .utility, attributes: .concurrent)
+    private let pipeQueue = DispatchQueue(label: "bsk.async.pipe", qos: .utility, attributes: .concurrent)
+    private var inFlight: Set<String> = []
+    private var results: [String: Data] = [:]
+
+    private init() {}
+
+    private final class DataBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        func set(_ d: Data) {
+            lock.lock()
+            data = d
+            lock.unlock()
+        }
+        func get() -> Data {
+            lock.lock()
+            defer { lock.unlock() }
+            return data
+        }
+    }
+
+    private final class FlagBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flag = false
+        func mark() {
+            lock.lock()
+            flag = true
+            lock.unlock()
+        }
+        var value: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return flag
+        }
+    }
+
+    public func isRunning(tag: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return inFlight.contains(tag)
+    }
+
+    public func store(tag: String, data: Data) {
+        lock.lock()
+        results[tag] = data
+        lock.unlock()
+    }
+
+    public func take(tag: String) -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return results.removeValue(forKey: tag) ?? Data()
+    }
+
+    public func clearResults() {
+        lock.lock()
+        results.removeAll()
+        lock.unlock()
+    }
+
+    private func finish(tag: String, data: Data) {
+        lock.lock()
+        results[tag] = data
+        inFlight.remove(tag)
+        lock.unlock()
+    }
+
+    private static func resolveExecutable(_ program: String, env: [String: String]) -> URL {
+        if program.contains("/") {
+            return URL(fileURLWithPath: program)
+        }
+        let fm = FileManager.default
+        var dirs: [String] = []
+        if let pathEnv = env["PATH"], !pathEnv.isEmpty {
+            dirs.append(contentsOf: pathEnv.split(separator: ":").map(String.init))
+        }
+        let home = NSHomeDirectory()
+        for fallback in [
+            "\(home)/.local/bin",
+            "\(home)/.blood/bin",
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin",
+            "/usr/sbin",
+            "/sbin",
+        ] {
+            if !dirs.contains(fallback) {
+                dirs.append(fallback)
+            }
+        }
+        for dir in dirs where !dir.isEmpty {
+            let candidate = dir.hasSuffix("/") ? "\(dir)\(program)" : "\(dir)/\(program)"
+            if fm.isExecutableFile(atPath: candidate) {
+                return URL(fileURLWithPath: candidate)
+            }
+        }
+        return URL(fileURLWithPath: program)
+    }
+
+    public func spawn(
+        tag: String,
+        program: String,
+        args: [String],
+        envPairs: [String],
+        timeoutMs: UInt64
+    ) -> Bool {
+        guard !tag.isEmpty, !program.isEmpty else { return false }
+
+        lock.lock()
+        if inFlight.contains(tag) {
+            lock.unlock()
+            return false
+        }
+        inFlight.insert(tag)
+        lock.unlock()
+
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            autoreleasepool {
+                let proc = Process()
+                var env = ProcessInfo.processInfo.environment
+                for pair in envPairs {
+                    if let eq = pair.firstIndex(of: "=") {
+                        let k = String(pair[..<eq])
+                        let v = String(pair[pair.index(after: eq)...])
+                        if !k.isEmpty {
+                            env[k] = v
+                        }
+                    }
+                }
+                if !envPairs.isEmpty {
+                    proc.environment = env
+                }
+                proc.executableURL = Self.resolveExecutable(program, env: env)
+                proc.arguments = args
+                proc.standardInput = FileHandle.nullDevice
+
+                let pipe = Pipe()
+                proc.standardOutput = pipe
+                proc.standardError = pipe
+
+                let readHandle = pipe.fileHandleForReading
+                let writeHandle = pipe.fileHandleForWriting
+                let outBox = DataBox()
+                let readGroup = DispatchGroup()
+                readGroup.enter()
+                self.pipeQueue.async {
+                    let data = (try? readHandle.readToEnd()) ?? Data()
+                    outBox.set(data)
+                    try? readHandle.close()
+                    readGroup.leave()
+                }
+
+                var exitCode: Int32 = -1
+                do {
+                    try proc.run()
+                    // Close parent's write end immediately so EOF arrives cleanly when the child exits.
+                    try? writeHandle.close()
+
+                    let timedOut = FlagBox()
+                    var timeoutItem: DispatchWorkItem?
+                    if timeoutMs > 0 {
+                        let clampedMs = Int(min(timeoutMs, 3_600_000))
+                        let item = DispatchWorkItem {
+                            if proc.isRunning {
+                                timedOut.mark()
+                                proc.terminate()
+                                let pid = proc.processIdentifier
+                                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(250)) {
+                                    if proc.isRunning && pid > 0 {
+                                        Darwin.kill(pid, SIGKILL)
+                                    }
+                                }
+                            }
+                        }
+                        timeoutItem = item
+                        DispatchQueue.global(qos: .utility).asyncAfter(
+                            deadline: .now() + .milliseconds(clampedMs),
+                            execute: item
+                        )
+                    }
+
+                    proc.waitUntilExit()
+                    timeoutItem?.cancel()
+                    _ = readGroup.wait(timeout: .now() + 2.0)
+                    exitCode = timedOut.value ? -1 : proc.terminationStatus
+                } catch {
+                    try? writeHandle.close()
+                    _ = readGroup.wait(timeout: .now() + 1.0)
+                    outBox.set(Data(error.localizedDescription.utf8))
+                    exitCode = 127
+                }
+
+                let finalData = outBox.get()
+                self.finish(tag: tag, data: finalData)
+                bskSharedEventQueue.pushEvent(
+                    BSKEvent(action: "async_exec_done", value: tag, number: Int64(exitCode))
+                )
+                CFRunLoopWakeUp(CFRunLoopGetMain())
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        BSKHost.shared.wakeRunLoop()
+                    }
+                }
+            }
+        }
+        return true
+    }
+}
+
+/// Spawn a subprocess asynchronously on a background utility queue without blocking AppKit's main runloop.
+/// `argsJson` and `envJson` are JSON string arrays (empty string = `[]`; env entries use `"KEY=VAL"`).
+/// Prevents duplicate concurrent spawns for the exact same `tag` (returns `0` if already running or invalid args).
+/// When finished, emits `BSKEvent(action: "async_exec_done", value: tag, number: exitCode)` and wakes the runloop.
+@_cdecl("bsk_spawn_async")
+public func bsk_spawn_async(
+    _ tagPtr: UnsafePointer<UInt8>?, _ tagLen: Int,
+    _ progPtr: UnsafePointer<UInt8>?, _ progLen: Int,
+    _ argsJsonPtr: UnsafePointer<UInt8>?, _ argsJsonLen: Int,
+    _ envJsonPtr: UnsafePointer<UInt8>?, _ envJsonLen: Int,
+    _ timeoutMs: UInt64
+) -> UInt8 {
+    autoreleasepool {
+        let tag = decodeSystemUTF8(tagPtr, tagLen)
+        let program = decodeSystemUTF8(progPtr, progLen)
+        guard !tag.isEmpty, !program.isEmpty else { return 0 }
+
+        let argsRaw = decodeSystemUTF8(argsJsonPtr, argsJsonLen).trimmingCharacters(in: .whitespacesAndNewlines)
+        let envRaw = decodeSystemUTF8(envJsonPtr, envJsonLen).trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let args: [String]
+        if argsRaw.isEmpty {
+            args = []
+        } else if let decoded = try? BSKWire.decode([String].self, from: Data(argsRaw.utf8)) {
+            args = decoded
+        } else {
+            return 0
+        }
+
+        let envPairs: [String]
+        if envRaw.isEmpty {
+            envPairs = []
+        } else if let decoded = try? BSKWire.decode([String].self, from: Data(envRaw.utf8)) {
+            envPairs = decoded
+        } else {
+            return 0
+        }
+
+        return BSKAsyncExecPool.shared.spawn(
+            tag: tag,
+            program: program,
+            args: args,
+            envPairs: envPairs,
+            timeoutMs: timeoutMs
+        ) ? 1 : 0
+    }
+}
+
+/// Remove and stage the captured stdout+stderr bytes for `tag` into `BSKHost.shared.lastResultData`.
+/// Returns byte count; call `bsk_read_result` to copy the bytes into Blood's buffer.
+@_cdecl("bsk_take_async_result")
+public func bsk_take_async_result(
+    _ tagPtr: UnsafePointer<UInt8>?, _ tagLen: Int
+) -> UInt64 {
+    autoreleasepool {
+        let tag = decodeSystemUTF8(tagPtr, tagLen)
+        let data = BSKAsyncExecPool.shared.take(tag: tag)
+        MainActor.assumeIsolated {
+            BSKHost.shared.lastResultData = data
+        }
+        return UInt64(data.count)
     }
 }
 

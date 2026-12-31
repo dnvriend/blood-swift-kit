@@ -6,9 +6,10 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.16.1")
+    @Test("Version returns packed 0.17.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x001001)
+        #expect(bsk_version() == 0x001100)
+        #expect(bsk_version() == 4352)
         "silent".withCString { cstr in
             let played = bsk_play_sound(UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self), 6)
             #expect(played == 0)
@@ -808,5 +809,234 @@ struct BloodSwiftKitTests {
         #expect(snap.battery_low_power_mode == ProcessInfo.processInfo.isLowPowerModeEnabled)
         #expect(snap.top_disk_procs.count <= 6)
         #expect(snap.disk_smart_wear_pct >= -1)
+    }
+
+    @Test("v0.17.0 cached bsk_sys_telemetry_json second call returns in < 5ms with POSIX statfs volumes")
+    @MainActor
+    func v17CachedTelemetryUnder5ms() throws {
+        // First call warms cache & launches background 1.0s DispatchSourceTimer
+        let len1 = Int(bsk_sys_telemetry_json())
+        #expect(len1 > 100)
+        var buf1 = [UInt8](repeating: 0, count: len1)
+        buf1.withUnsafeMutableBufferPointer { bsk_read_result($0.baseAddress, len1) }
+        let snap1 = try BSKWire.decode(BSKSystemTelemetry.self, from: Data(buf1))
+        #expect(!snap1.volumes.isEmpty)
+        #expect(snap1.cpu_logical_cores >= 1)
+        #expect(snap1.ram_total_gb > 0.5)
+
+        // Second call must hit cache under NSLock (< 5ms, zero syscalls)
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let len2 = Int(bsk_sys_telemetry_json())
+        var buf2 = [UInt8](repeating: 0, count: len2)
+        buf2.withUnsafeMutableBufferPointer { bsk_read_result($0.baseAddress, len2) }
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+
+        #expect(len2 > 100)
+        #expect(elapsedMs < 5.0, "Expected cached bsk_sys_telemetry_json() in < 5ms, took \(elapsedMs) ms")
+        let snap2 = try BSKWire.decode(BSKSystemTelemetry.self, from: Data(buf2))
+        #expect(snap2.host_name == snap1.host_name)
+        #expect(snap2.cpu_logical_cores == snap1.cpu_logical_cores)
+    }
+
+    @Test("v0.17.0 bsk_spawn_async and bsk_take_async_result run off main thread with dedup & timeout")
+    @MainActor
+    func v17AsyncSubprocessExecDedupAndTimeout() throws {
+        BSKHost.shared.resetForTesting()
+        let prevPoll = BSKHost.shared.pollIntervalMs
+        defer {
+            BSKHost.shared.pollIntervalMs = prevPoll
+            BSKHost.shared.resetForTesting()
+        }
+        bsk_set_poll_ms(5000)
+
+        func spawnHelper(tag: String, program: String, argsJson: String, envJson: String, timeoutMs: UInt64) -> UInt8 {
+            let tB = Array(tag.utf8)
+            let pB = Array(program.utf8)
+            let aB = Array(argsJson.utf8)
+            let eB = Array(envJson.utf8)
+            return tB.withUnsafeBufferPointer { tp in
+                pB.withUnsafeBufferPointer { pp in
+                    aB.withUnsafeBufferPointer { ap in
+                        eB.withUnsafeBufferPointer { ep in
+                            bsk_spawn_async(
+                                tp.baseAddress, tp.count,
+                                pp.baseAddress, pp.count,
+                                ap.baseAddress, ap.count,
+                                ep.baseAddress, ep.count,
+                                timeoutMs
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        func takeResultHelper(tag: String) -> String {
+            let tB = Array(tag.utf8)
+            let len = Int(tB.withUnsafeBufferPointer { bsk_take_async_result($0.baseAddress, $0.count) })
+            guard len > 0 else { return "" }
+            var buf = [UInt8](repeating: 0, count: len)
+            buf.withUnsafeMutableBufferPointer { bsk_read_result($0.baseAddress, len) }
+            return String(decoding: buf, as: UTF8.self)
+        }
+
+        func waitForTag(_ tag: String) throws -> BSKEvent {
+            for _ in 0..<20 {
+                let n = Int(bsk_next_event())
+                #expect(n > 0)
+                var buf = [UInt8](repeating: 0, count: n)
+                buf.withUnsafeMutableBufferPointer { bsk_read_event($0.baseAddress, n) }
+                let ev = try BSKWire.decode(BSKEvent.self, from: Data(buf))
+                if ev.action == "async_exec_done" && ev.value == tag {
+                    return ev
+                }
+            }
+            return BSKEvent(action: "missing")
+        }
+
+        // 1. Basic /bin/echo hello + immediate runloop wakeup (< 2s despite 5s pollIntervalMs)
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let ok1 = spawnHelper(tag: "echo_v17", program: "/bin/echo", argsJson: #"["hello"]"#, envJson: "", timeoutMs: 5000)
+        #expect(ok1 == 1)
+        let ev1 = try waitForTag("echo_v17")
+        let elapsed = CFAbsoluteTimeGetCurrent() - t0
+        #expect(ev1.action == "async_exec_done")
+        #expect(ev1.value == "echo_v17")
+        #expect(ev1.number == 0)
+        #expect(elapsed < 2.0, "Expected wakeRunLoop() to wake pumpNextEvent immediately, took \(elapsed)s")
+        #expect(takeResultHelper(tag: "echo_v17") == "hello\n")
+        #expect(takeResultHelper(tag: "echo_v17") == "")
+
+        // 2. Environment variable injection
+        let okEnv = spawnHelper(tag: "env_v17", program: "/usr/bin/printenv", argsJson: #"["BSK_V17_KEY"]"#, envJson: #"["BSK_V17_KEY=zero_stall"]"#, timeoutMs: 5000)
+        #expect(okEnv == 1)
+        let evEnv = try waitForTag("env_v17")
+        #expect(evEnv.number == 0)
+        #expect(takeResultHelper(tag: "env_v17") == "zero_stall\n")
+
+        // 3. Duplicate tag in-flight returns 0 immediately
+        let okDup1 = spawnHelper(tag: "dup_v17", program: "/bin/sleep", argsJson: #"["0.2"]"#, envJson: "[]", timeoutMs: 5000)
+        #expect(okDup1 == 1)
+        let okDup2 = spawnHelper(tag: "dup_v17", program: "/bin/echo", argsJson: #"["ignored"]"#, envJson: "[]", timeoutMs: 5000)
+        #expect(okDup2 == 0)
+        let evDup = try waitForTag("dup_v17")
+        #expect(evDup.number == 0)
+
+        // 4. Timeout terminates overdue child cleanly
+        let tTo = CFAbsoluteTimeGetCurrent()
+        let okTo = spawnHelper(tag: "timeout_v17", program: "/bin/sleep", argsJson: #"["5"]"#, envJson: "[]", timeoutMs: 150)
+        #expect(okTo == 1)
+        let evTo = try waitForTag("timeout_v17")
+        #expect(evTo.number == -1)
+        #expect((CFAbsoluteTimeGetCurrent() - tTo) < 2.0)
+
+        // 5. Invalid JSON args rejected synchronously with 0
+        let okBad = spawnHelper(tag: "bad_v17", program: "/bin/echo", argsJson: "{not-an-array", envJson: "", timeoutMs: 1000)
+        #expect(okBad == 0)
+    }
+
+    @Test("v0.17.0 pre-rasterized 2x Retina widget icons are bitmap-backed with scaled pixels")
+    @MainActor
+    func v17PreRasterizedRetinaWidgetIcons() {
+        let spark = BSKHost.renderSparklineIcon(values: [15, 42, 78, 54, 92, 61], colorHex: "#38BDF8")
+        let tacho = BSKHost.renderTachometerIcon(pct: 68.0, colorHex: "#38BDF8")
+        let arrows = BSKHost.renderNetworkArrowsIcon(rxBps: 4096.0, txBps: 2048.0, colorHex: "#38BDF8", color2Hex: "#22C55E")
+        let comp = BSKHost.renderCompositeIcon(layers: [
+            BSKWidgetLayer(kind: "tachometer", title: "42%", values: [42.0], color: "#38BDF8"),
+            BSKWidgetLayer(kind: "network_arrows", values: [4096.0, 1024.0], color: "#38BDF8", color2: "#22C55E"),
+        ])
+        let pie = BSKHost.renderPieIcon(slices: [BSKPieSlice(label: "A", value: 60, color: "#38BDF8"), BSKPieSlice(label: "B", value: 40, color: "#22C55E")], donut: true)
+        let bars = BSKHost.renderBarsIcon(values: [20, 50, 80, 95])
+        let dualLbl = BSKHost.renderDualLabelIcon(topText: "↓ 4.2M", bottomText: "↑ 0.8M", colorHex: "#38BDF8", color2Hex: "#22C55E")
+        let batt = BSKHost.renderBatteryIcon(pct: 75, charging: true)
+        let dot = BSKHost.renderDotIcon(colorHex: "#22C55E")
+
+        for img in [spark, tacho, arrows, comp, pie, bars, dualLbl, batt, dot] {
+            let bmp = img.representations.first as? NSBitmapImageRep
+            #expect(bmp != nil, "Expected NSBitmapImageRep-backed pre-rasterized NSImage, got \(img.representations)")
+            if let bmp {
+                let expectedW = Int((img.size.width * 2.0).rounded())
+                let expectedH = Int((img.size.height * 2.0).rounded())
+                #expect(bmp.pixelsWide == expectedW, "Expected 2x width \(expectedW), got \(bmp.pixelsWide)")
+                #expect(bmp.pixelsHigh == expectedH, "Expected 2x height \(expectedH), got \(bmp.pixelsHigh)")
+
+                // Verify actual drawn pixels span the 2x bitmap (including right half, proving 2x CTM scaling).
+                var rightHalfVisible = 0
+                for y in 0..<bmp.pixelsHigh {
+                    for x in (bmp.pixelsWide / 2)..<bmp.pixelsWide {
+                        if let c = bmp.colorAt(x: x, y: y), c.alphaComponent > 0.05 {
+                            rightHalfVisible += 1
+                        }
+                    }
+                }
+                #expect(rightHalfVisible > 10, "Expected 2x scaled drawing across full bitmap width, got \(rightHalfVisible) right-half pixels")
+            }
+        }
+    }
+
+    @Test("v0.17.0 lazy per-slot popovers and hidden main window gating prevent wasted SwiftUI layouts")
+    @MainActor
+    func v17LazyPopoversAndHiddenWindowGating() {
+        BSKHost.shared.resetForTesting()
+        defer {
+            BSKHost.shared.closeWindow()
+            BSKHost.shared.resetForTesting()
+        }
+
+        let slot1 = BSKStatusItem(
+            id: "cpu",
+            title: "12%",
+            tooltip: "CPU",
+            widget_kind: "sparkline",
+            widget_values: [10, 12],
+            widget_color: "#38BDF8",
+            popover: BSKNode(kind: "vstack", children: [BSKNode(kind: "text", text: "CPU v1")]),
+            popover_width: 320,
+            popover_height: 240,
+            click_action: "slot_click"
+        )
+        let slot2 = BSKStatusItem(
+            id: "mem",
+            title: "48%",
+            tooltip: "RAM",
+            pie_slices: [BSKPieSlice(label: "Used", value: 48, color: "#22C55E")],
+            pie_donut: true,
+            widget_kind: "donut",
+            popover: BSKNode(kind: "vstack", children: [BSKNode(kind: "text", text: "RAM v1")]),
+            popover_width: 320,
+            popover_height: 240,
+            click_action: "slot_click"
+        )
+
+        let win1 = BSKWindow(
+            app_name: "LazyPerfTest",
+            title: "LazyPerfTest",
+            menu_bar_only: true,
+            status_items: [slot1, slot2],
+            root: BSKNode(kind: "heading", label: "Initial")
+        )
+
+        let handler = BSKTreeHandler(initial: win1)
+        BSKHost.shared.register(handler)
+        BSKHost.shared.present(data: BSKWire.encode(win1))
+
+        // Main window is hidden (menu_bar_only) and zero popovers have been opened -> 0 NSPopovers allocated!
+        #expect(BSKHost.shared.window?.isVisible == false)
+        #expect(BSKHost.shared.statusSlotPopoverCountForTesting() == 0)
+
+        // Push a tick while main window and popovers remain hidden:
+        // latestWindow updates, store.state stays gated (zero SwiftUI evaluation!), popovers stay unallocated.
+        var win2 = win1
+        win2.root = BSKNode(kind: "heading", label: "Updated While Hidden")
+        win2.status_items[0].popover = BSKNode(kind: "vstack", children: [BSKNode(kind: "text", text: "CPU v2")])
+        BSKHost.shared.present(data: BSKWire.encode(win2))
+
+        #expect(handler.latestWindow.root.label == "Updated While Hidden")
+        #expect(handler.store.state.root.label == "Initial")
+        #expect(BSKHost.shared.statusSlotPopoverCountForTesting() == 0)
+
+        // Calling showWindow() immediately flushes latestWindow into store.state.
+        BSKHost.shared.showWindow()
+        #expect(handler.store.state.root.label == "Updated While Hidden")
     }
 }

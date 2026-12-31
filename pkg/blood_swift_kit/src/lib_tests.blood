@@ -1,9 +1,9 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.16.1 over cdecl" {
+test "runtime version matches 0.17.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x001001u32
-        assert kit_version() == "0.16.1"
+        assert runtime_version() == 0x001100u32
+        assert kit_version() == "0.17.0"
         assert !capture_screenshot("")
     }
 }
@@ -412,7 +412,7 @@ test "v0.15.0 multi-slot status_item_widget, native telemetry JSON & login_item 
     assert encoded.contains("\"widget_top_text\":\"↓ 4.2M\"")
 
     provide { Bridge } {
-        assert runtime_version() == 4097u32
+        assert runtime_version() == 4352u32
         let raw = sys_telemetry_json()
         assert raw.contains("\"cpu_logical_cores\"")
         assert raw.contains("\"ram_total_gb\"")
@@ -510,5 +510,44 @@ test "v0.16.0 widget_layer, status_item_composite, tachometer/network_arrows & d
         assert raw.contains("\"battery_low_power_mode\"")
         assert raw.contains("\"battery_optimized_charging\"")
         assert raw.contains("\"battery_fully_charged\"")
+    }
+}
+
+test "v0.17.0 spawn_async and take_async_result run non-blocking subprocess and deliver output" {
+    provide { Bridge } {
+        set_poll_ms(5000u64)
+        let started = spawn_async("blood_echo_test", "/bin/echo", ["hello"], [], 5000u64)
+        assert started
+
+        let got_done = false
+        let exit_code: i64 = -999
+        let tries: i64 = 0
+        while tries < 10 && !got_done {
+            tries += 1
+            match next_event() {
+                .Some(ev) => {
+                    if ev.action == "async_exec_done" && ev.value == "blood_echo_test" {
+                        got_done = true
+                        exit_code = ev.number
+                    }
+                },
+                .None => {
+                    tries = 10
+                },
+            }
+        }
+        assert got_done
+        assert exit_code == 0
+
+        let out = take_async_result("blood_echo_test")
+        assert out == "hello\n"
+        // Second take returns empty string (consumed)
+        assert take_async_result("blood_echo_test") == ""
+
+        // Cached telemetry second call returns valid JSON immediately
+        let t1 = sys_telemetry_json()
+        let t2 = sys_telemetry_json()
+        assert t1.contains("\"volumes\"")
+        assert t2.contains("\"cpu_logical_cores\"")
     }
 }

@@ -1,6 +1,6 @@
 Package {
     name: "blood_swift_kit"
-    version: "0.16.1"
+    version: "0.17.0"
     src: "src"
     caps: []
     test_caps: []
@@ -39,6 +39,8 @@ Package {
             "bsk_popover_close",
             "bsk_sys_telemetry_json",
             "bsk_set_public_ip_enabled",
+            "bsk_spawn_async",
+            "bsk_take_async_result",
             "bsk_login_item_get",
             "bsk_login_item_set",
             "bsk_open_url",

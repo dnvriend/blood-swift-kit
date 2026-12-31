@@ -50,6 +50,7 @@ public protocol BSKAppHandler: AnyObject {
 public extension BSKAppHandler {
     func canClose() -> Bool { true }
     func willClose() {}
+    func willShowWindow() {}
 }
 
 /// Observable store for pure SwiftUI apps: Blood pushes typed `State` snapshots,
@@ -119,16 +120,34 @@ public final class BSKSwiftUIHandler<State: Decodable, Content: View>: BSKAppHan
     }
 }
 
-/// Per-slot state for multi-item macOS top-right menu bar icons (`NSStatusItem` + `NSPopover`).
+/// Per-slot observable popover store so hidden/closed status-item popovers never re-diff or
+/// re-layout on telemetry ticks, and opening one slot never invalidates any other slot or window.
+@MainActor
+public final class BSKSlotPopoverStore: ObservableObject {
+    @Published public var node: BSKNode?
+    @Published public var appearance: String = "dark"
+    @Published public var controlSize: String = "small"
+
+    public init(node: BSKNode? = nil, appearance: String = "dark", controlSize: String = "small") {
+        self.node = node
+        self.appearance = appearance
+        self.controlSize = controlSize
+    }
+}
+
+/// Per-slot state for multi-item macOS top-right menu bar icons (`NSStatusItem` + lazy `NSPopover`).
 @MainActor
 private final class BSKStatusSlot: NSObject {
     let slotId: String
     let isLegacySingle: Bool
     let statusItem: NSStatusItem
+    let popoverStore: BSKSlotPopoverStore = BSKSlotPopoverStore()
     var installedItem: BSKStatusItem?
     var menuBindings: [Int: BSKMenuItem] = [:]
     var popover: NSPopover?
     var popoverSize: NSSize = NSSize(width: 380, height: 520)
+    var hasPopover: Bool = false
+    weak var mainStore: BSKStore<BSKWindow>?
     var menu: NSMenu?
     var clickAction: String = ""
 
@@ -153,9 +172,12 @@ private final class BSKStatusSlot: NSObject {
 public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public static let shared = BSKHost()
 
+    private static let wakeupSubtype: Int16 = 0x4253
+    private static let wakeupData1: Int = 0x4B57
+
     public private(set) var window: NSWindow?
     public private(set) var handler: BSKAppHandler?
-    public let queue = BSKEventQueue()
+    public let queue: BSKEventQueue = bskSharedEventQueue
     public var updating = false
     public var closed = false
     public var captureKeys = false
@@ -176,11 +198,41 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var menuBarOnlyMode: Bool = false
     private var floatingPanels: [String: NSPanel] = [:]
     private var currentAppearance: String = "dark"
+    private var currentControlSize: String = "regular"
     private var registeredSlug: String = ""
+    private var lastLiveAppMeta: (appName: String, title: String, width: Int, height: Int)?
     public var lastResultData: Data = Data()
 
     private override init() {
         super.init()
+    }
+
+    /// Wake `pumpNextEvent()` immediately from any thread when background work finishes.
+    nonisolated public func wakeRunLoop() {
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+        let postAppEvent: @MainActor () -> Void = {
+            guard let app = NSApp else { return }
+            if let ev = NSEvent.otherEvent(
+                with: .applicationDefined,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: 0,
+                context: nil,
+                subtype: BSKHost.wakeupSubtype,
+                data1: BSKHost.wakeupData1,
+                data2: 0
+            ) {
+                app.postEvent(ev, atStart: false)
+            }
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { postAppEvent() }
+        } else {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { postAppEvent() }
+            }
+        }
     }
 
     /// Register a custom `BSKAppHandler` before Blood calls `bsk_present`.
@@ -283,6 +335,18 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         emitContentSize(win)
     }
 
+    public func windowDidBecomeKey(_ notification: Notification) {
+        if (notification.object as? NSWindow) === window {
+            handler?.willShowWindow()
+        }
+    }
+
+    public func windowDidDeminiaturize(_ notification: Notification) {
+        if (notification.object as? NSWindow) === window {
+            handler?.willShowWindow()
+        }
+    }
+
     public func windowDidExitFullScreen(_ notification: Notification) {
         guard let win = window else { return }
         emitContentSize(win)
@@ -343,6 +407,16 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func registerLiveApp(appName: String, title: String, size: NSSize) {
+        let w = Int(size.width.rounded())
+        let h = Int(size.height.rounded())
+        if let prev = lastLiveAppMeta,
+           prev.appName == appName,
+           prev.title == title,
+           prev.width == w,
+           prev.height == h {
+            return
+        }
+        lastLiveAppMeta = (appName: appName, title: title, width: w, height: h)
         let dir = "/tmp/bsk-apps"
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let slug = slugify(appName)
@@ -353,8 +427,8 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "app_name": appName,
             "title": title,
             "pid": pid,
-            "width": Int(size.width.rounded()),
-            "height": Int(size.height.rounded()),
+            "width": w,
+            "height": h,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: "\(dir)/\(slug).json"), options: .atomic)
@@ -362,6 +436,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func unregisterLiveApp() {
+        lastLiveAppMeta = nil
         guard !registeredSlug.isEmpty else { return }
         let dir = "/tmp/bsk-apps"
         try? FileManager.default.removeItem(atPath: "\(dir)/\(registeredSlug).json")
@@ -402,7 +477,6 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         while !closed && queue.isEmpty {
             autoreleasepool {
-                NSApp.updateWindows()
                 if pollIntervalMs > 0, let deadline = nextPollDeadline, deadline.timeIntervalSinceNow <= 0 {
                     checkScreenshotRequest()
                     queue.pushEvent(BSKEvent(action: "poll", value: "", number: 0))
@@ -410,16 +484,32 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     return
                 }
                 let until = nextPollDeadline ?? Date(timeIntervalSinceNow: interval)
-                if let event = NSApp.nextEvent(
-                    matching: .any,
-                    until: until,
-                    inMode: .default,
-                    dequeue: true
-                ) {
-                    if captureKeys && event.type == .keyDown && handleCapturedKeyDown(event) {
-                        return
+                if let app = NSApp {
+                    if let event = app.nextEvent(
+                        matching: .any,
+                        until: until,
+                        inMode: .default,
+                        dequeue: true
+                    ) {
+                        if event.type == .applicationDefined
+                            && event.subtype.rawValue == BSKHost.wakeupSubtype
+                            && event.data1 == BSKHost.wakeupData1 {
+                            return
+                        }
+                        if captureKeys && event.type == .keyDown && handleCapturedKeyDown(event) {
+                            return
+                        }
+                        app.sendEvent(event)
                     }
-                    NSApp.sendEvent(event)
+                } else {
+                    let dt = max(0.0, until.timeIntervalSinceNow)
+                    let res = CFRunLoopRunInMode(.defaultMode, dt, true)
+                    if res == .finished && queue.isEmpty && !closed {
+                        let rem = max(0.0, until.timeIntervalSinceNow)
+                        if rem > 0 {
+                            Thread.sleep(forTimeInterval: min(0.005, rem))
+                        }
+                    }
                 }
             }
         }
@@ -506,26 +596,46 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             p.orderOut(nil)
         }
         floatingPanels.removeAll()
+        currentAppearance = "dark"
+        currentControlSize = "regular"
+        BSKAsyncExecPool.shared.clearResults()
         unregisterLiveApp()
         lastResultData = Data()
     }
 
-    /// Apply native macOS Light / Dark / System appearance to main window and floating panels.
+    private func resolvedNSAppearance(_ mode: String) -> NSAppearance? {
+        switch mode.lowercased() {
+        case "light": return NSAppearance(named: .aqua)
+        case "system", "auto": return nil
+        default: return NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// Apply native macOS Light / Dark / System appearance to main window, visible popovers, and floating panels.
     public func syncAppearance(_ mode: String) {
         currentAppearance = mode
-        let nsAppAppearance: NSAppearance? = {
-            switch mode.lowercased() {
-            case "light": return NSAppearance(named: .aqua)
-            case "system", "auto": return nil
-            default: return NSAppearance(named: .darkAqua)
-            }
-        }()
+        let nsAppAppearance = resolvedNSAppearance(mode)
         window?.appearance = nsAppAppearance
         for (_, slot) in statusSlots {
-            slot.popover?.appearance = nsAppAppearance
+            if let pop = slot.popover {
+                pop.appearance = nsAppAppearance
+                if pop.isShown && slot.popoverStore.appearance != mode {
+                    slot.popoverStore.appearance = mode
+                }
+            }
         }
         for (_, panel) in floatingPanels {
             panel.appearance = nsAppAppearance
+        }
+    }
+
+    /// Track control size for lazy status-item popovers without forcing hidden popovers to re-render.
+    public func syncControlSize(_ size: String) {
+        currentControlSize = size
+        for (_, slot) in statusSlots {
+            if let pop = slot.popover, pop.isShown, slot.popoverStore.controlSize != size {
+                slot.popoverStore.controlSize = size
+            }
         }
     }
 
@@ -565,9 +675,59 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Pre-rasterize a menu-bar icon into a crisp 2x Retina `NSBitmapImageRep`-backed `NSImage`
+    /// so AppKit blits a cached CGImage bitmap instead of re-running Swift drawing closures on compositor passes.
+    public static func renderRetinaImage(
+        width: CGFloat,
+        height: CGFloat,
+        scale: CGFloat = 2.0,
+        isTemplate: Bool = false,
+        draw: (NSRect) -> Void
+    ) -> NSImage {
+        let ptW = max(1.0, width)
+        let ptH = max(1.0, height)
+        let pxW = max(1, Int((ptW * scale).rounded()))
+        let pxH = max(1, Int((ptH * scale).rounded()))
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pxW,
+            pixelsHigh: pxH,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            let fallback = NSImage(size: NSSize(width: ptW, height: ptH))
+            fallback.isTemplate = isTemplate
+            return fallback
+        }
+        rep.size = NSSize(width: ptW, height: ptH)
+
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = ctx
+            ctx.shouldAntialias = true
+            ctx.imageInterpolation = .high
+            let bounds = NSRect(x: 0, y: 0, width: ptW, height: ptH)
+            ctx.cgContext.clear(bounds)
+            draw(bounds)
+            ctx.flushGraphics()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        let img = NSImage(size: NSSize(width: ptW, height: ptH))
+        img.addRepresentation(rep)
+        img.isTemplate = isTemplate
+        return img
+    }
+
     /// Render a crisp Retina full-color pie/donut `NSImage` for the macOS top-right menu bar.
     public static func renderPieIcon(slices: [BSKPieSlice], donut: Bool = false, size: CGFloat = 18.0) -> NSImage {
-        let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+        renderRetinaImage(width: size, height: size, isTemplate: false) { rect in
             let inset: CGFloat = 1.25
             let pieRect = rect.insetBy(dx: inset, dy: inset)
             let center = NSPoint(x: pieRect.midX, y: pieRect.midY)
@@ -581,7 +741,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 ring.lineWidth = 2.0
                 NSColor.secondaryLabelColor.withAlphaComponent(0.75).setStroke()
                 ring.stroke()
-                return true
+                return
             }
 
             // Subtle dark backing for legibility on both light and dark macOS menu bars.
@@ -648,10 +808,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             rim.lineWidth = 0.6
             NSColor.white.withAlphaComponent(0.28).setStroke()
             rim.stroke()
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     /// Render a crisp Retina sparkline / area chart `NSImage` for the macOS top-right menu bar.
@@ -663,7 +820,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         width: CGFloat = 30.0,
         height: CGFloat = 18.0
     ) -> NSImage {
-        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+        renderRetinaImage(width: width, height: height, isTemplate: false) { rect in
             let padX: CGFloat = 1.5
             let padY: CGFloat = 2.0
             let box = NSRect(x: padX, y: padY, width: rect.width - padX * 2, height: rect.height - padY * 2)
@@ -728,10 +885,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSColor.white.withAlphaComponent(0.22).setStroke()
             bgPath.lineWidth = 0.6
             bgPath.stroke()
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     /// Render crisp Retina vertical bars (e.g., per-core CPU or multi-channel meter) for the macOS menu bar.
@@ -743,8 +897,8 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let count = max(1, min(20, values.count))
         let barW: CGFloat = count <= 6 ? 3.0 : (count <= 12 ? 2.2 : 1.8)
         let gap: CGFloat = count <= 10 ? 1.2 : 0.8
-        let totalW = max(20.0, CGFloat(count) * barW + CGFloat(max(0, count - 1)) * gap + 5.0)
-        let img = NSImage(size: NSSize(width: totalW, height: height), flipped: false) { rect in
+        let totalW = ceil(max(20.0, CGFloat(count) * barW + CGFloat(max(0, count - 1)) * gap + 5.0))
+        return renderRetinaImage(width: totalW, height: height, isTemplate: false) { rect in
             let box = rect.insetBy(dx: 1.0, dy: 2.0)
             let bgPath = NSBezierPath(roundedRect: box, xRadius: 2.5, yRadius: 2.5)
             NSColor.black.withAlphaComponent(0.24).setFill()
@@ -776,10 +930,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSColor.white.withAlphaComponent(0.22).setStroke()
             bgPath.lineWidth = 0.6
             bgPath.stroke()
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     /// Render crisp 2-line stacked monospaced text (e.g., Network `↓ 4.2M` / `↑ 0.8M` or `CPU 18%` / `MEM 62%`).
@@ -798,16 +949,14 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let topStr = NSAttributedString(string: topText, attributes: topAttr)
         let botStr = NSAttributedString(string: bottomText, attributes: botAttr)
         let width = max(24.0, ceil(max(topStr.size().width, botStr.size().width)) + 4.0)
+        let isTemplate = colorHex.isEmpty && color2Hex.isEmpty
 
-        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+        return renderRetinaImage(width: width, height: height, isTemplate: isTemplate) { rect in
             let topSz = topStr.size()
             let botSz = botStr.size()
             topStr.draw(at: NSPoint(x: rect.width - topSz.width - 2.0, y: rect.height - topSz.height - 0.5))
             botStr.draw(at: NSPoint(x: rect.width - botSz.width - 2.0, y: 0.5))
-            return true
         }
-        img.isTemplate = colorHex.isEmpty && color2Hex.isEmpty
-        return img
     }
 
     /// Render a native Retina battery capsule with charge fill and charging indicator for the macOS menu bar.
@@ -815,7 +964,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let width: CGFloat = 26.0
         let height: CGFloat = 18.0
         let clamped = min(100.0, max(0.0, pct))
-        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+        return renderRetinaImage(width: width, height: height, isTemplate: false) { _ in
             let bodyRect = NSRect(x: 1.5, y: 4.0, width: 20.0, height: 10.0)
             let bodyPath = NSBezierPath(roundedRect: bodyRect, xRadius: 2.4, yRadius: 2.4)
             NSColor.labelColor.withAlphaComponent(0.85).setStroke()
@@ -859,15 +1008,12 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 NSColor.white.setFill()
                 bolt.fill()
             }
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     /// Render a crisp Retina status dot with subtle halo ring for the macOS menu bar.
     public static func renderDotIcon(colorHex: String = "#22C55E", size: CGFloat = 14.0) -> NSImage {
-        let img = NSImage(size: NSSize(width: size, height: 18.0), flipped: false) { rect in
+        renderRetinaImage(width: size, height: 18.0, isTemplate: false) { rect in
             let col = BSKColors.resolveNSColor(colorHex) ?? NSColor(srgbRed: 0.13, green: 0.77, blue: 0.37, alpha: 1.0)
             let cx = rect.midX
             let cy = rect.midY
@@ -878,10 +1024,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let core = NSRect(x: cx - 3.6, y: cy - 3.6, width: 7.2, height: 7.2)
             col.setFill()
             NSBezierPath(ovalIn: core).fill()
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     /// Render a crisp 20x18pt Retina radial 240° tachometer arc gauge for the macOS menu bar.
@@ -889,7 +1032,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let width: CGFloat = 20.0
         let height: CGFloat = 18.0
         let clamped = min(100.0, max(0.0, pct))
-        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+        return renderRetinaImage(width: width, height: height, isTemplate: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY - 0.5)
             let radius: CGFloat = 6.8
             let startDeg: CGFloat = 210.0
@@ -951,10 +1094,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let pivotRect = NSRect(x: center.x - 1.6, y: center.y - 1.6, width: 3.2, height: 3.2)
             activeCol.setFill()
             NSBezierPath(ovalIn: pivotRect).fill()
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     /// Render a crisp 22x18pt Retina dual vertical network activity arrow icon (`↓` RX / `↑` TX) for the macOS menu bar.
@@ -968,7 +1108,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let height: CGFloat = 18.0
         let rxLit = rxBps > 512.0
         let txLit = txBps > 512.0
-        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { rect in
+        return renderRetinaImage(width: width, height: height, isTemplate: false) { rect in
             let box = rect.insetBy(dx: 1.0, dy: 2.0)
             let bgPath = NSBezierPath(roundedRect: box, xRadius: 3.0, yRadius: 3.0)
             NSColor.black.withAlphaComponent(0.22).setFill()
@@ -1018,10 +1158,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSColor.white.withAlphaComponent(0.20).setStroke()
             bgPath.lineWidth = 0.6
             bgPath.stroke()
-            return true
         }
-        img.isTemplate = false
-        return img
     }
 
     private enum CompositePart {
@@ -1089,14 +1226,11 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     let cfg = NSImage.SymbolConfiguration(pointSize: 13.0, weight: .medium)
                     if let base = NSImage(systemSymbolName: layer.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
                         if let tint = BSKColors.resolveNSColor(layer.color) {
-                            let tinted = NSImage(size: base.size, flipped: false) { r in
+                            renderedImg = renderRetinaImage(width: base.size.width, height: base.size.height, isTemplate: false) { r in
                                 base.draw(in: r)
                                 tint.setFill()
                                 r.fill(using: .sourceAtop)
-                                return true
                             }
-                            tinted.isTemplate = false
-                            renderedImg = tinted
                         } else {
                             renderedImg = base
                         }
@@ -1134,15 +1268,13 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         if segments.isEmpty {
-            let empty = NSImage(size: NSSize(width: 1.0, height: 18.0))
-            empty.isTemplate = false
-            return empty
+            return renderRetinaImage(width: 1.0, height: 18.0, isTemplate: false) { _ in }
         }
 
-        let totalW = segments.reduce(0.0) { $0 + $1.width } + CGFloat(max(0, segments.count - 1)) * layerGap + 2.0
-        let totalH = max(18.0, segments.map(\.height).max() ?? 18.0)
+        let totalW = ceil(segments.reduce(0.0) { $0 + $1.width } + CGFloat(max(0, segments.count - 1)) * layerGap + 2.0)
+        let totalH = ceil(max(18.0, segments.map(\.height).max() ?? 18.0))
 
-        let composite = NSImage(size: NSSize(width: ceil(totalW), height: ceil(totalH)), flipped: false) { rect in
+        return renderRetinaImage(width: totalW, height: totalH, isTemplate: false) { rect in
             var x: CGFloat = 1.0
             for (sIdx, seg) in segments.enumerated() {
                 if sIdx > 0 { x += layerGap }
@@ -1163,10 +1295,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 }
             }
-            return true
         }
-        composite.isTemplate = false
-        return composite
     }
 
     /// Synchronize one or many top-right macOS menu bar icons (`NSStatusItem` + independent `NSPopover`).
@@ -1233,153 +1362,230 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncStatusItems(primary: item, items: [], store: store)
     }
 
+    private static func buttonVisualEqual(_ a: BSKStatusItem, _ b: BSKStatusItem) -> Bool {
+        a.symbol == b.symbol
+            && a.title == b.title
+            && a.tooltip == b.tooltip
+            && a.pie_slices == b.pie_slices
+            && a.pie_donut == b.pie_donut
+            && a.widget_kind == b.widget_kind
+            && a.widget_values == b.widget_values
+            && a.widget_color == b.widget_color
+            && a.widget_color2 == b.widget_color2
+            && a.widget_top_text == b.widget_top_text
+            && a.widget_bottom_text == b.widget_bottom_text
+            && a.widget_layers == b.widget_layers
+    }
+
+    internal func statusSlotPopoverCountForTesting() -> Int {
+        statusSlots.values.filter { $0.popover != nil }.count
+    }
+
     private func applyStatusSlot(_ slot: BSKStatusSlot, item: BSKStatusItem, store: BSKStore<BSKWindow>?) {
-        if slot.installedItem == item { return }
+        let prev = slot.installedItem
         slot.installedItem = item
-        slot.menuBindings.removeAll()
+        if let store {
+            slot.mainStore = store
+        }
 
         let si = slot.statusItem
-        if let btn = si.button {
-            let wk = item.widget_kind.lowercased()
-            let hasImg: Bool
-            if !item.widget_layers.isEmpty {
-                btn.image = Self.renderCompositeIcon(layers: item.widget_layers)
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "tachometer" {
-                btn.image = Self.renderTachometerIcon(
-                    pct: item.widget_values.first ?? 0.0,
-                    colorHex: item.widget_color
-                )
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "network_arrows" {
-                let rx = item.widget_values.first ?? 0.0
-                let tx = item.widget_values.count > 1 ? item.widget_values[1] : 0.0
-                btn.image = Self.renderNetworkArrowsIcon(
-                    rxBps: rx,
-                    txBps: tx,
-                    colorHex: item.widget_color,
-                    color2Hex: item.widget_color2
-                )
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "dual_label" {
-                btn.image = Self.renderDualLabelIcon(
-                    topText: item.widget_top_text,
-                    bottomText: item.widget_bottom_text,
-                    colorHex: item.widget_color,
-                    color2Hex: item.widget_color2
-                )
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "sparkline" || wk == "dual_sparkline" {
-                btn.image = Self.renderSparklineIcon(
-                    values: item.widget_values,
-                    colorHex: item.widget_color.isEmpty ? "#38BDF8" : item.widget_color,
-                    color2Hex: item.widget_color2,
-                    dual: wk == "dual_sparkline"
-                )
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "bars" {
-                btn.image = Self.renderBarsIcon(
-                    values: item.widget_values,
-                    colorHex: item.widget_color
-                )
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "battery" {
-                let pct = item.widget_values.first ?? 100.0
-                let chg = (item.widget_values.count > 1 ? item.widget_values[1] : 0.0) > 0.5
-                btn.image = Self.renderBatteryIcon(pct: pct, charging: chg, colorHex: item.widget_color)
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "dot" {
-                btn.image = Self.renderDotIcon(colorHex: item.widget_color.isEmpty ? "#22C55E" : item.widget_color)
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if wk == "pie" || wk == "donut" || !item.pie_slices.isEmpty {
-                let donut = wk == "donut" || item.pie_donut
-                btn.image = Self.renderPieIcon(slices: item.pie_slices, donut: donut, size: 18.0)
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else if !item.symbol.isEmpty {
-                btn.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.tooltip.isEmpty ? item.title : item.tooltip)
-                btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
-                hasImg = true
-            } else {
-                btn.image = nil
-                hasImg = false
-            }
 
-            if !item.title.isEmpty {
-                let displayTitle = hasImg ? " \(item.title)" : item.title
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .medium),
-                ]
-                btn.attributedTitle = NSAttributedString(string: displayTitle, attributes: attrs)
-            } else {
-                btn.title = ""
+        // 1. Update button image / title / tooltip ONLY when visual button fields changed.
+        if prev == nil || !Self.buttonVisualEqual(prev!, item) {
+            if let btn = si.button {
+                let renderButton = {
+                    let wk = item.widget_kind.lowercased()
+                    let hasImg: Bool
+                    if !item.widget_layers.isEmpty {
+                        btn.image = Self.renderCompositeIcon(layers: item.widget_layers)
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "tachometer" {
+                        btn.image = Self.renderTachometerIcon(
+                            pct: item.widget_values.first ?? 0.0,
+                            colorHex: item.widget_color
+                        )
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "network_arrows" {
+                        let rx = item.widget_values.first ?? 0.0
+                        let tx = item.widget_values.count > 1 ? item.widget_values[1] : 0.0
+                        btn.image = Self.renderNetworkArrowsIcon(
+                            rxBps: rx,
+                            txBps: tx,
+                            colorHex: item.widget_color,
+                            color2Hex: item.widget_color2
+                        )
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "dual_label" {
+                        btn.image = Self.renderDualLabelIcon(
+                            topText: item.widget_top_text,
+                            bottomText: item.widget_bottom_text,
+                            colorHex: item.widget_color,
+                            color2Hex: item.widget_color2
+                        )
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "sparkline" || wk == "dual_sparkline" {
+                        btn.image = Self.renderSparklineIcon(
+                            values: item.widget_values,
+                            colorHex: item.widget_color.isEmpty ? "#38BDF8" : item.widget_color,
+                            color2Hex: item.widget_color2,
+                            dual: wk == "dual_sparkline"
+                        )
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "bars" {
+                        btn.image = Self.renderBarsIcon(
+                            values: item.widget_values,
+                            colorHex: item.widget_color
+                        )
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "battery" {
+                        let pct = item.widget_values.first ?? 100.0
+                        let chg = (item.widget_values.count > 1 ? item.widget_values[1] : 0.0) > 0.5
+                        btn.image = Self.renderBatteryIcon(pct: pct, charging: chg, colorHex: item.widget_color)
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "dot" {
+                        btn.image = Self.renderDotIcon(colorHex: item.widget_color.isEmpty ? "#22C55E" : item.widget_color)
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if wk == "pie" || wk == "donut" || !item.pie_slices.isEmpty {
+                        let donut = wk == "donut" || item.pie_donut
+                        btn.image = Self.renderPieIcon(slices: item.pie_slices, donut: donut, size: 18.0)
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else if !item.symbol.isEmpty {
+                        btn.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: item.tooltip.isEmpty ? item.title : item.tooltip)
+                        btn.imagePosition = item.title.isEmpty ? .imageOnly : .imageLeading
+                        hasImg = true
+                    } else {
+                        btn.image = nil
+                        hasImg = false
+                    }
+
+                    if !item.title.isEmpty {
+                        let displayTitle = hasImg ? " \(item.title)" : item.title
+                        let attrs: [NSAttributedString.Key: Any] = [
+                            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .medium),
+                        ]
+                        btn.attributedTitle = NSAttributedString(string: displayTitle, attributes: attrs)
+                    } else {
+                        btn.title = ""
+                    }
+                    btn.toolTip = item.tooltip.isEmpty ? nil : item.tooltip
+                }
+                btn.effectiveAppearance.performAsCurrentDrawingAppearance(renderButton)
             }
-            btn.toolTip = item.tooltip.isEmpty ? nil : item.tooltip
         }
 
-        let nsMenu = NSMenu()
-        nsMenu.autoenablesItems = false
-        var tag = 1
-        for itemDef in item.items {
-            if itemDef.separator {
-                nsMenu.addItem(.separator())
-                continue
+        // 2. Rebuild NSMenu ONLY when menu items actually changed.
+        if prev == nil || prev!.items != item.items {
+            slot.menuBindings.removeAll()
+            let nsMenu = NSMenu()
+            nsMenu.autoenablesItems = false
+            var tag = 1
+            for itemDef in item.items {
+                if itemDef.separator {
+                    nsMenu.addItem(.separator())
+                    continue
+                }
+                let nsItem = NSMenuItem(
+                    title: itemDef.title,
+                    action: #selector(BSKStatusSlot.handleMenuItem(_:)),
+                    keyEquivalent: itemDef.shortcut
+                )
+                nsItem.target = slot
+                nsItem.tag = tag
+                nsItem.isEnabled = itemDef.enabled
+                nsItem.state = itemDef.checked ? .on : .off
+                nsItem.keyEquivalentModifierMask = parseModifierMask(itemDef.modifiers, shortcut: itemDef.shortcut)
+                slot.menuBindings[tag] = itemDef
+                tag += 1
+                nsMenu.addItem(nsItem)
             }
-            let nsItem = NSMenuItem(
-                title: itemDef.title,
-                action: #selector(BSKStatusSlot.handleMenuItem(_:)),
-                keyEquivalent: itemDef.shortcut
-            )
-            nsItem.target = slot
-            nsItem.tag = tag
-            nsItem.isEnabled = itemDef.enabled
-            nsItem.state = itemDef.checked ? .on : .off
-            nsItem.keyEquivalentModifierMask = parseModifierMask(itemDef.modifiers, shortcut: itemDef.shortcut)
-            slot.menuBindings[tag] = itemDef
-            tag += 1
-            nsMenu.addItem(nsItem)
+            slot.menu = nsMenu
+            if item.popover == nil {
+                si.menu = nsMenu
+            }
         }
-        slot.menu = nsMenu
 
-        if item.popover != nil, let store {
+        // 3. Configure popover lazily — do NOT allocate NSPopover/NSHostingController until clicked!
+        if let popoverNode = item.popover, slot.mainStore != nil {
+            slot.hasPopover = true
             si.menu = nil
             slot.clickAction = item.click_action
-            slot.popoverSize = NSSize(width: max(220, item.popover_width), height: max(160, item.popover_height))
-            if slot.popover == nil {
-                let pop = NSPopover()
-                pop.behavior = .transient
-                pop.animates = true
-                pop.contentSize = slot.popoverSize
-                pop.appearance = window?.appearance
-                pop.contentViewController = NSHostingController(rootView: BSKStatusPopoverRootView(slotId: slot.slotId, store: store))
-                slot.popover = pop
-            } else {
-                slot.popover?.contentSize = slot.popoverSize
-                slot.popover?.appearance = window?.appearance
-            }
-            if let btn = si.button {
+            let newSize = NSSize(width: max(220, item.popover_width), height: max(160, item.popover_height))
+            slot.popoverSize = newSize
+
+            if let btn = si.button, btn.target !== slot {
                 btn.target = slot
                 btn.action = #selector(BSKStatusSlot.handleClick(_:))
                 btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
             }
+
+            // ONLY push into popoverStore when this slot's popover is CURRENTLY SHOWN.
+            if let pop = slot.popover, pop.isShown {
+                if pop.contentSize != newSize {
+                    pop.contentSize = newSize
+                }
+                if slot.popoverStore.appearance != currentAppearance {
+                    slot.popoverStore.appearance = currentAppearance
+                }
+                if slot.popoverStore.controlSize != currentControlSize {
+                    slot.popoverStore.controlSize = currentControlSize
+                }
+                if slot.popoverStore.node != popoverNode {
+                    slot.popoverStore.node = popoverNode
+                }
+            }
         } else {
+            slot.hasPopover = false
             slot.popover?.performClose(nil)
             slot.popover = nil
+            slot.popoverStore.node = nil
             slot.clickAction = ""
             if let btn = si.button {
                 btn.target = nil
                 btn.action = nil
             }
-            si.menu = nsMenu
+            si.menu = slot.menu
         }
+    }
+
+    private func ensureSlotPopover(_ slot: BSKStatusSlot) -> NSPopover? {
+        guard slot.hasPopover, let store = slot.mainStore else { return nil }
+        if let existing = slot.popover {
+            return existing
+        }
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = true
+        pop.contentSize = slot.popoverSize
+        pop.appearance = resolvedNSAppearance(currentAppearance)
+        pop.contentViewController = NSHostingController(
+            rootView: BSKStatusPopoverRootView(popoverStore: slot.popoverStore, mainStore: store)
+        )
+        slot.popover = pop
+        return pop
+    }
+
+    private func syncSlotPopoverBeforeShow(_ slot: BSKStatusSlot, popover pop: NSPopover) {
+        if slot.popoverStore.appearance != currentAppearance {
+            slot.popoverStore.appearance = currentAppearance
+        }
+        if slot.popoverStore.controlSize != currentControlSize {
+            slot.popoverStore.controlSize = currentControlSize
+        }
+        let latestNode = slot.installedItem?.popover
+        if slot.popoverStore.node != latestNode {
+            slot.popoverStore.node = latestNode
+        }
+        pop.contentSize = slot.popoverSize
+        pop.appearance = resolvedNSAppearance(currentAppearance)
     }
 
     internal func handleStatusSlotClick(slotId: String, sender: Any?) {
@@ -1395,7 +1601,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             slot.statusItem.menu = nil
             return
         }
-        guard let pop = slot.popover else { return }
+        guard let pop = ensureSlotPopover(slot) else { return }
         if pop.isShown {
             pop.performClose(sender)
             if !slot.clickAction.isEmpty {
@@ -1406,8 +1612,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             for (otherId, other) in statusSlots where otherId != slotId {
                 other.popover?.performClose(sender)
             }
-            pop.contentSize = slot.popoverSize
-            pop.appearance = window?.appearance ?? NSAppearance(named: .darkAqua)
+            syncSlotPopoverBeforeShow(slot, popover: pop)
             pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
             pop.contentViewController?.view.window?.makeKey()
             NSApp.activate(ignoringOtherApps: true)
@@ -1432,13 +1637,12 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             target = statusSlots.values.first
         }
-        guard let slot = target, let btn = slot.statusItem.button, let pop = slot.popover else { return }
+        guard let slot = target, let btn = slot.statusItem.button, let pop = ensureSlotPopover(slot) else { return }
         if !pop.isShown {
             for (otherId, other) in statusSlots where otherId != slot.slotId {
                 other.popover?.performClose(nil)
             }
-            pop.contentSize = slot.popoverSize
-            pop.appearance = window?.appearance ?? NSAppearance(named: .darkAqua)
+            syncSlotPopoverBeforeShow(slot, popover: pop)
             pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
             pop.contentViewController?.view.window?.makeKey()
             NSApp.activate(ignoringOtherApps: true)
@@ -1457,6 +1661,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func showWindow() {
         ensureOpen()
+        handler?.willShowWindow()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
