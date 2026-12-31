@@ -274,10 +274,13 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         registerLiveApp(appName: appName, title: window.title, size: window.frame.size)
     }
 
-    /// Capture the active `NSWindow` (or visible menu-bar `NSPopover`) directly to a PNG file (no Screen Recording permission required).
+    /// Capture the active `NSWindow` (or visible menu-bar `NSPopover` / floating `NSPanel`) directly to a PNG file.
     public func captureWindowPNG(to path: String) -> Bool {
         let targetView: NSView?
         if let popover = statusPopover, popover.isShown, let pv = popover.contentViewController?.view {
+            targetView = pv
+        } else if let panel = floatingPanels.values.first(where: { $0.isVisible }),
+                  let pv = panel.contentView?.superview ?? panel.contentView {
             targetView = pv
         } else {
             targetView = window?.contentView?.superview ?? window?.contentView
@@ -514,7 +517,10 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for spec in panels {
             if let existing = floatingPanels[spec.id] {
                 existing.title = spec.title
-                if !existing.isVisible { existing.orderFront(nil) }
+                if !existing.isVisible {
+                    existing.makeKeyAndOrderFront(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
             } else {
                 let panel = NSPanel(
                     contentRect: NSRect(x: 0, y: 0, width: max(220, spec.width), height: max(180, spec.height)),
@@ -526,10 +532,12 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 panel.title = spec.title
                 panel.isFloatingPanel = true
                 panel.hidesOnDeactivate = false
-                panel.appearance = window?.appearance
+                panel.appearance = window?.appearance ?? NSAppearance(named: .darkAqua)
+                panel.delegate = self
                 panel.contentView = NSHostingView(rootView: BSKPanelRootView(panelId: spec.id, store: store))
                 panel.center()
-                panel.orderFront(nil)
+                panel.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
                 floatingPanels[spec.id] = panel
             }
         }
@@ -911,6 +919,12 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - NSWindowDelegate & NSApplicationDelegate
 
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let closedPanelId = floatingPanels.first(where: { $0.value === sender })?.key {
+            sender.orderOut(nil)
+            floatingPanels.removeValue(forKey: closedPanelId)
+            emit("panel_close:\(closedPanelId)")
+            return false
+        }
         if menuBarOnlyMode {
             sender.orderOut(nil)
             return false

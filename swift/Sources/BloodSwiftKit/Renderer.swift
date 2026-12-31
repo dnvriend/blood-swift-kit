@@ -70,8 +70,10 @@ struct BSKPanelRootView: View {
     var body: some View {
         if let panel = store.state.panels.first(where: { $0.id == panelId }) {
             BSKNodeView(node: panel.root, store: store)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .font(store.state.control_size == "small" ? .system(size: 12) : nil)
                 .controlSize(bskControlSize(store.state.control_size))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color(nsColor: .windowBackgroundColor))
                 .preferredColorScheme(bskColorScheme(store.state.appearance))
         } else {
             EmptyView()
@@ -302,6 +304,9 @@ struct BSKNodeView: View {
             BSKIconRowView(node: node, action: emitAction, store: store)
         case "draw_view":
             BSKDrawView(node: node, action: emitAction, store: store)
+        case "log_viewer":
+            BSKLogViewerView(text: node.text, filterText: node.value, autoScroll: node.flag)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         case "metal_viewport":
             BSKMetalViewportView(viewportId: node.value.isEmpty ? node.id : node.value, action: emitAction, store: store)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

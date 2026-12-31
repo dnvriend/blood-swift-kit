@@ -433,6 +433,11 @@ pub fn markdown(md: str) -> Node {
     Node { kind: "markdown", text: md.clone() }
 }
 
+/// Native macOS syntax/severity-highlighted scrollable monospace log & error viewer (`NSTextView`, `⌘F` find, `⌘C` copy).
+pub fn log_viewer(text: str, filter_text: str, auto_scroll: bool) -> Node {
+    Node { kind: "log_viewer", text: text.clone(), value: filter_text.clone(), flag: auto_scroll, style: "expand" }
+}
+
 /// Floating capsule HUD toast banner (`style`: `"ok"`, `"warning"`, or `"error"`).
 pub fn toast(message: str, sf_symbol: str, style: str) -> Node {
     Node { kind: "toast", label: message.clone(), value: sf_symbol.clone(), style: style.clone() }

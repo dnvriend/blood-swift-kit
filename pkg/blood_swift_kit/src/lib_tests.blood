@@ -1,8 +1,8 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.11.1 over cdecl" {
+test "runtime version matches 0.12.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000B01u32
+        assert runtime_version() == 0x000C00u32
         assert !capture_screenshot("")
     }
 }
@@ -333,4 +333,9 @@ test "status_item_popover, pie_slice, pie_chart, and menu_bar_only encode cleanl
     assert encoded.contains("\"popover\"")
     assert encoded.contains("\"click_action\":\"status_click\"")
     assert encoded.contains("\"style\":\"donut\"")
+
+    let lv = log_viewer("ERROR boom\nOK done", "boom", true)
+    let lv_json = std.json.encode(lv)
+    assert lv_json.contains("\"kind\":\"log_viewer\"")
+    assert lv_json.contains("\"value\":\"boom\"")
 }

@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.11.1")
+    @Test("Version returns packed 0.12.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000B01)
+        #expect(bsk_version() == 0x000C00)
     }
 
     @Test("BSKWindow decodes native macOS menus, status_item, sheet, and widgets from Blood JSON")
@@ -641,5 +641,18 @@ struct BloodSwiftKitTests {
         #expect(decoded.menu_bar_only == true)
         #expect(decoded.status_item?.pie_slices.count == 5)
         #expect(decoded.status_item?.popover != nil)
+    }
+
+    @Test("BSKLogViewerView builds color-highlighted attributed log and filters cleanly")
+    @MainActor
+    func logViewerHighlightingAndFilter() {
+        let sample = "=== cell[0] main.py [failed] ===\nINFO starting job\nTypeError: bad keyword\nWARNING deprecated flag\n[OK] finished"
+        let full = BSKLogViewerView.buildAttributedLog(text: sample, filterText: "")
+        #expect(full.string.contains("TypeError: bad keyword"))
+        #expect(full.string.contains("   1 │ "))
+
+        let filtered = BSKLogViewerView.buildAttributedLog(text: sample, filterText: "typeerror")
+        #expect(filtered.string.contains("TypeError: bad keyword"))
+        #expect(!filtered.string.contains("WARNING deprecated flag"))
     }
 }

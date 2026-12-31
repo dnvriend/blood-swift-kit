@@ -1613,3 +1613,137 @@ private struct BSKDockDropDelegate: DropDelegate {
         return true
     }
 }
+
+/// Native macOS syntax/severity-highlighted scrollable log & error viewer (`NSTextView` + `NSScrollView`).
+/// Supports `⌘C` copy, `⌘F` native find bar, live case-insensitive filtering, line numbers, and optional auto-tail.
+struct BSKLogViewerView: NSViewRepresentable {
+    let text: String
+    let filterText: String
+    let autoScroll: Bool
+
+    final class Coordinator {
+        var lastText: String = "\u{0000}"
+        var lastFilter: String = "\u{0000}"
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.borderType = .bezelBorder
+        scroll.drawsBackground = true
+        scroll.backgroundColor = NSColor(srgbRed: 0.043, green: 0.059, blue: 0.090, alpha: 1.0)
+
+        let tv = NSTextView()
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.isRichText = true
+        tv.usesFindBar = true
+        tv.isIncrementalSearchingEnabled = true
+        tv.drawsBackground = true
+        tv.backgroundColor = NSColor(srgbRed: 0.043, green: 0.059, blue: 0.090, alpha: 1.0)
+        tv.textContainerInset = NSSize(width: 8, height: 8)
+        tv.isHorizontallyResizable = false
+        tv.isVerticallyResizable = true
+        tv.autoresizingMask = [.width]
+        tv.textContainer?.widthTracksTextView = true
+        tv.textContainer?.containerSize = NSSize(width: 600, height: CGFloat.greatestFiniteMagnitude)
+        scroll.documentView = tv
+        applyAttributedLogs(to: tv, coordinator: context.coordinator)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let tv = scroll.documentView as? NSTextView else { return }
+        applyAttributedLogs(to: tv, coordinator: context.coordinator)
+    }
+
+    private func applyAttributedLogs(to tv: NSTextView, coordinator: Coordinator) {
+        if coordinator.lastText == text && coordinator.lastFilter == filterText {
+            return
+        }
+        coordinator.lastText = text
+        coordinator.lastFilter = filterText
+
+        let attributed = Self.buildAttributedLog(text: text, filterText: filterText)
+        tv.textStorage?.setAttributedString(attributed)
+        if autoScroll {
+            tv.scrollToEndOfDocument(nil)
+        }
+    }
+
+    static func buildAttributedLog(text: String, filterText: String) -> NSAttributedString {
+        let baseFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        let boldFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+        let gutterColor = NSColor(srgbRed: 0.34, green: 0.42, blue: 0.53, alpha: 1.0)
+        let normalColor = NSColor(srgbRed: 0.82, green: 0.86, blue: 0.91, alpha: 1.0)
+        let errorColor = NSColor(srgbRed: 0.98, green: 0.45, blue: 0.45, alpha: 1.0)
+        let errorBg = NSColor(srgbRed: 0.94, green: 0.27, blue: 0.27, alpha: 0.14)
+        let warnColor = NSColor(srgbRed: 0.98, green: 0.75, blue: 0.15, alpha: 1.0)
+        let headerColor = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)
+        let headerBg = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.08)
+        let okColor = NSColor(srgbRed: 0.29, green: 0.87, blue: 0.50, alpha: 1.0)
+
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = 2.0
+
+        let out = NSMutableAttributedString()
+        let rawLines = text.components(separatedBy: .newlines)
+        let needle = filterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        var shown = 0
+        for (idx, line) in rawLines.enumerated() {
+            if !needle.isEmpty && !line.lowercased().contains(needle) {
+                continue
+            }
+            shown += 1
+            let lineNo = String(format: "%4d │ ", idx + 1)
+            let lo = line.lowercased()
+
+            let isHeader = line.hasPrefix("===") || line.hasPrefix("---") || line.hasPrefix("[plasma-") || line.hasPrefix("[model]") || line.hasPrefix("[gcs-push]")
+            let isError = !isHeader && (
+                lo.contains("error") || lo.contains("fail ") || lo.contains("failed") ||
+                lo.contains("traceback") || lo.contains("exception") || lo.contains("runtimeerror") ||
+                lo.contains("typeerror") || lo.contains("valueerror") || lo.contains("assertionerror") ||
+                lo.contains("exited with code") || lo.contains("timed out") || lo.contains("[stderr]") ||
+                line.contains("❱")
+            )
+            let isWarn = !isHeader && !isError && (lo.contains("warn") || lo.contains("deprecated"))
+            let isOk = !isHeader && !isError && !isWarn && (lo.contains("succeeded") || lo.contains("passed") || lo.contains("[ok]") || lo.contains("cleanup_ok=true"))
+
+            var gutterAttrs: [NSAttributedString.Key: Any] = [
+                .font: baseFont,
+                .foregroundColor: gutterColor,
+                .paragraphStyle: para,
+            ]
+            var lineAttrs: [NSAttributedString.Key: Any] = [
+                .font: isHeader ? boldFont : baseFont,
+                .foregroundColor: isHeader ? headerColor : (isError ? errorColor : (isWarn ? warnColor : (isOk ? okColor : normalColor))),
+                .paragraphStyle: para,
+            ]
+            if isError {
+                gutterAttrs[.backgroundColor] = errorBg
+                lineAttrs[.backgroundColor] = errorBg
+            } else if isHeader {
+                gutterAttrs[.backgroundColor] = headerBg
+                lineAttrs[.backgroundColor] = headerBg
+            }
+
+            out.append(NSAttributedString(string: lineNo, attributes: gutterAttrs))
+            out.append(NSAttributedString(string: line + "\n", attributes: lineAttrs))
+        }
+
+        if shown == 0 {
+            let emptyMsg = needle.isEmpty ? "(No log output yet)" : "(No lines match '\(filterText)')"
+            out.append(NSAttributedString(string: emptyMsg, attributes: [
+                .font: baseFont,
+                .foregroundColor: gutterColor,
+                .paragraphStyle: para,
+            ]))
+        }
+        return out
+    }
+}
