@@ -88,6 +88,7 @@ struct BSKStatusPopoverRootView: View {
                 .font(store.state.control_size == "small" ? .system(size: 12) : nil)
                 .controlSize(bskControlSize(store.state.control_size))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color(nsColor: .windowBackgroundColor))
                 .preferredColorScheme(bskColorScheme(store.state.appearance))
         } else {
             EmptyView()

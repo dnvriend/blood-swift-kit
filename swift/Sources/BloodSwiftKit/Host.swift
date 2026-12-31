@@ -747,6 +747,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         } else {
             pop.contentSize = statusPopoverSize
+            pop.appearance = window?.appearance ?? NSAppearance(named: .darkAqua)
             pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
             pop.contentViewController?.view.window?.makeKey()
             NSApp.activate(ignoringOtherApps: true)
@@ -760,6 +761,7 @@ public final class BSKHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let btn = statusItem?.button, let pop = statusPopover else { return }
         if !pop.isShown {
             pop.contentSize = statusPopoverSize
+            pop.appearance = window?.appearance ?? NSAppearance(named: .darkAqua)
             pop.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
             pop.contentViewController?.view.window?.makeKey()
             NSApp.activate(ignoringOtherApps: true)
