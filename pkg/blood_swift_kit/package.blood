@@ -1,6 +1,6 @@
 Package {
     name: "blood_swift_kit"
-    version: "0.13.1"
+    version: "0.14.0"
     src: "src"
     caps: []
     test_caps: []
@@ -31,7 +31,12 @@ Package {
             "bsk_dock_badge",
             "bsk_request_attention",
             "bsk_beep",
+            "bsk_play_sound",
             "bsk_notify",
+            "bsk_notify_ex",
+            "bsk_alarm_popup",
+            "bsk_popover_open",
+            "bsk_popover_close",
             "bsk_open_url",
             "bsk_reveal_in_finder",
             "bsk_capture_screenshot",

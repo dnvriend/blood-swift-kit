@@ -98,7 +98,7 @@ Add `blood_swift_kit` to your `package.blood` — **no `ffi:` block, no `.swift`
 deps: [
     Dep {
         name: "blood_swift_kit"
-        source: .Git { url: "https://github.com/dnvriend/blood-swift-kit", tag: "v0.13.1", path: "pkg/blood_swift_kit" }
+        source: .Git { url: "https://github.com/dnvriend/blood-swift-kit", tag: "v0.14.0", path: "pkg/blood_swift_kit" }
         caps: []
         allow_ffi: true
     }

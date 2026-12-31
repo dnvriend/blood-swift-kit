@@ -1,10 +1,23 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.13.1 over cdecl" {
+test "runtime version matches 0.14.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000D01u32
-        assert kit_version() == "0.13.1"
+        assert runtime_version() == 0x000E00u32
+        assert kit_version() == "0.14.0"
         assert !capture_screenshot("")
+    }
+}
+
+test "v0.14.0 alarm sound, notification_ex, and popover control link and run safely headless" {
+    provide { Bridge } {
+        assert !play_sound("silent")
+        notify_ex("Health Check", "Prio-1", "Sample alert body", "silent", 2u8)
+        popover_open()
+        popover_close()
+        // Keep alarm_popup symbol linked without blocking headless test on NSAlert modal
+        if runtime_version() == 0u32 {
+            let _ = alarm_popup("P1", "Sub", "Body", 2u8, "Inspect", "Snooze", "Ack", "silent")
+        }
     }
 }
 

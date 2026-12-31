@@ -150,9 +150,60 @@ pub fn beep() -> () needs { Bridge } {
     Bridge.beep()
 }
 
+/// Play a named macOS system alarm sound (`Sosumi`, `Basso`, `Glass`, `Ping`, `Funk`, `Submarine`, or `silent`).
+pub fn play_sound(sound_name: str) -> bool needs { Bridge } {
+    Bridge.play_sound(std.bytes.of_str(sound_name)) != 0u8
+}
+
 /// Post a native macOS Notification Center banner (when running inside an `.app` bundle).
 pub fn notify(title: str, subtitle: str, body: str) -> () needs { Bridge } {
     Bridge.notify(std.bytes.of_str(title), std.bytes.of_str(subtitle), std.bytes.of_str(body))
+}
+
+/// Post an enhanced native macOS Notification Center banner with custom sound and urgency
+/// (`0 = passive/info`, `1 = active/warning`, `2 = timeSensitive/critical`).
+pub fn notify_ex(title: str, subtitle: str, body: str, sound_name: str, urgency: u8) -> () needs { Bridge } {
+    Bridge.notify_ex(
+        std.bytes.of_str(title),
+        std.bytes.of_str(subtitle),
+        std.bytes.of_str(body),
+        std.bytes.of_str(sound_name),
+        urgency,
+    )
+}
+
+/// Show a high-visibility floating macOS alarm popup (`NSAlert` at `.floating` window level) with up to 3 buttons.
+/// `severity`: `0 = info`, `1 = warning`, `2 = critical`. Returns clicked button index `1`, `2`, `3`, or `0`.
+pub fn alarm_popup(
+    title: str,
+    subtitle: str,
+    body: str,
+    severity: u8,
+    primary_btn: str,
+    secondary_btn: str,
+    tertiary_btn: str,
+    sound_name: str,
+) -> u8 needs { Bridge } {
+    Bridge.alarm_popup(
+        std.bytes.of_str(title),
+        std.bytes.of_str(subtitle),
+        std.bytes.of_str(body),
+        severity,
+        std.bytes.of_str(primary_btn),
+        std.bytes.of_str(secondary_btn),
+        std.bytes.of_str(tertiary_btn),
+        std.bytes.of_str(sound_name),
+    )
+}
+
+/// Programmatically open the `NSStatusItem` popover attached to the top-right menu bar icon.
+pub fn popover_open() -> () needs { Bridge } {
+    Bridge.popover_open()
+}
+
+/// Programmatically close the `NSStatusItem` popover.
+pub fn popover_close() -> () needs { Bridge } {
+    Bridge.popover_close()
 }
 
 /// Open a URL in the user's default macOS browser.
@@ -182,7 +233,7 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.13.1"
+    "0.14.0"
 }
 
 /// Capture the active native macOS window directly to a PNG file (no Screen Recording permission required).

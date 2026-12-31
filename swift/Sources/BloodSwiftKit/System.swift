@@ -52,10 +52,61 @@ public func bsk_request_attention(_ critical: UInt8) {
     }
 }
 
+/// Delegate ensuring macOS Notification Center banners always appear even while the app is foregrounded,
+/// and forwarding notification click events back into Blood's event loop (`notification_click`).
+private final class BSKNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let shared = BSKNotificationDelegate()
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let title = response.notification.request.content.title
+        Task { @MainActor in
+            BSKHost.shared.emit("notification_click", value: title, number: 1)
+        }
+        completionHandler()
+    }
+}
+
 /// Play the native macOS system alert beep.
 @_cdecl("bsk_beep")
 public func bsk_beep() {
     NSSound.beep()
+}
+
+/// Play a named macOS system alarm sound (e.g. `"Sosumi"`, `"Basso"`, `"Glass"`, `"Ping"`, `"Funk"`, `"Submarine"`).
+/// Pass `"none"` or `"silent"` to suppress audio. Returns `1` if the named sound played, `0` otherwise.
+@_cdecl("bsk_play_sound")
+public func bsk_play_sound(_ namePtr: UnsafePointer<UInt8>?, _ nameLen: Int) -> UInt8 {
+    autoreleasepool {
+        let name = decodeSystemUTF8(namePtr, nameLen).trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = name.lowercased()
+        if lower == "none" || lower == "silent" {
+            return 0
+        }
+        if !name.isEmpty {
+            if let s = NSSound(named: NSSound.Name(name)) {
+                return s.play() ? 1 : 0
+            }
+            let sysPath = "/System/Library/Sounds/\(name).aiff"
+            if FileManager.default.fileExists(atPath: sysPath),
+               let s = NSSound(contentsOfFile: sysPath, byReference: true) {
+                return s.play() ? 1 : 0
+            }
+        }
+        NSSound.beep()
+        return 0
+    }
 }
 
 /// Post a native macOS Notification Center banner (when running inside an `.app` bundle).
@@ -65,21 +116,125 @@ public func bsk_notify(
     _ subPtr: UnsafePointer<UInt8>?, _ subLen: Int,
     _ bodyPtr: UnsafePointer<UInt8>?, _ bodyLen: Int
 ) {
+    bsk_notify_ex(titlePtr, titleLen, subPtr, subLen, bodyPtr, bodyLen, nil, 0, 1)
+}
+
+/// Post an enhanced native macOS Notification Center banner with custom sound and urgency level
+/// (`0 = passive/info`, `1 = active/warning`, `2 = timeSensitive/critical`).
+@_cdecl("bsk_notify_ex")
+public func bsk_notify_ex(
+    _ titlePtr: UnsafePointer<UInt8>?, _ titleLen: Int,
+    _ subPtr: UnsafePointer<UInt8>?, _ subLen: Int,
+    _ bodyPtr: UnsafePointer<UInt8>?, _ bodyLen: Int,
+    _ soundPtr: UnsafePointer<UInt8>?, _ soundLen: Int,
+    _ urgency: UInt8
+) {
     autoreleasepool {
         guard Bundle.main.bundleIdentifier != nil else { return }
         let title = decodeSystemUTF8(titlePtr, titleLen)
         let subtitle = decodeSystemUTF8(subPtr, subLen)
         let body = decodeSystemUTF8(bodyPtr, bodyLen)
+        let soundName = decodeSystemUTF8(soundPtr, soundLen).trimmingCharacters(in: .whitespacesAndNewlines)
         let center = UNUserNotificationCenter.current()
+        center.delegate = BSKNotificationDelegate.shared
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
             content.title = title
             if !subtitle.isEmpty { content.subtitle = subtitle }
             content.body = body
-            content.sound = .default
+            if urgency >= 2 {
+                content.interruptionLevel = .timeSensitive
+            } else if urgency == 0 {
+                content.interruptionLevel = .passive
+            } else {
+                content.interruptionLevel = .active
+            }
+            let lowerSound = soundName.lowercased()
+            if lowerSound == "none" || lowerSound == "silent" {
+                content.sound = nil
+            } else if !soundName.isEmpty && lowerSound != "default" {
+                let fileName = soundName.hasSuffix(".aiff") ? soundName : "\(soundName).aiff"
+                content.sound = UNNotificationSound(named: UNNotificationSoundName(fileName))
+            } else {
+                content.sound = .default
+            }
             let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
             center.add(req)
+        }
+    }
+}
+
+/// Show a high-visibility floating macOS alarm popup (`NSAlert` at `.floating` window level)
+/// that brings itself to the foreground even in `LSUIElement` menu-bar-only apps.
+/// `severity`: `0 = informational`, `1 = warning`, `2 = critical`.
+/// Returns `1`, `2`, or `3` matching the clicked button (`0` if dismissed).
+@_cdecl("bsk_alarm_popup")
+public func bsk_alarm_popup(
+    _ titlePtr: UnsafePointer<UInt8>?, _ titleLen: Int,
+    _ subPtr: UnsafePointer<UInt8>?, _ subLen: Int,
+    _ bodyPtr: UnsafePointer<UInt8>?, _ bodyLen: Int,
+    _ severity: UInt8,
+    _ btn1Ptr: UnsafePointer<UInt8>?, _ btn1Len: Int,
+    _ btn2Ptr: UnsafePointer<UInt8>?, _ btn2Len: Int,
+    _ btn3Ptr: UnsafePointer<UInt8>?, _ btn3Len: Int,
+    _ soundPtr: UnsafePointer<UInt8>?, _ soundLen: Int
+) -> UInt8 {
+    autoreleasepool {
+        let title = decodeSystemUTF8(titlePtr, titleLen)
+        let subtitle = decodeSystemUTF8(subPtr, subLen)
+        let body = decodeSystemUTF8(bodyPtr, bodyLen)
+        let b1 = decodeSystemUTF8(btn1Ptr, btn1Len).trimmingCharacters(in: .whitespacesAndNewlines)
+        let b2 = decodeSystemUTF8(btn2Ptr, btn2Len).trimmingCharacters(in: .whitespacesAndNewlines)
+        let b3 = decodeSystemUTF8(btn3Ptr, btn3Len).trimmingCharacters(in: .whitespacesAndNewlines)
+        let soundName = decodeSystemUTF8(soundPtr, soundLen).trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowerSound = soundName.lowercased()
+        if !soundName.isEmpty && lowerSound != "none" && lowerSound != "silent" {
+            soundName.withCString { cstr in
+                _ = bsk_play_sound(UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self), soundName.utf8.count)
+            }
+        }
+        return MainActor.assumeIsolated {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = title.isEmpty ? "Alert" : title
+            alert.informativeText = subtitle.isEmpty ? body : "\(subtitle)\n\n\(body)"
+            if severity >= 2 {
+                alert.alertStyle = .critical
+            } else if severity == 1 {
+                alert.alertStyle = .warning
+            } else {
+                alert.alertStyle = .informational
+            }
+            alert.addButton(withTitle: b1.isEmpty ? "OK" : b1)
+            if !b2.isEmpty { alert.addButton(withTitle: b2) }
+            if !b3.isEmpty { alert.addButton(withTitle: b3) }
+            alert.window.level = .floating
+            let resp = alert.runModal()
+            if resp == .alertFirstButtonReturn { return 1 }
+            if resp == .alertSecondButtonReturn { return 2 }
+            if resp == .alertThirdButtonReturn { return 3 }
+            return 0
+        }
+    }
+}
+
+/// Programmatically open the `NSStatusItem` popover attached to the top-right menu bar icon.
+@_cdecl("bsk_popover_open")
+public func bsk_popover_open() {
+    autoreleasepool {
+        MainActor.assumeIsolated {
+            BSKHost.shared.showStatusPopover()
+        }
+    }
+}
+
+/// Programmatically close the `NSStatusItem` popover.
+@_cdecl("bsk_popover_close")
+public func bsk_popover_close() {
+    autoreleasepool {
+        MainActor.assumeIsolated {
+            BSKHost.shared.hideStatusPopover()
         }
     }
 }

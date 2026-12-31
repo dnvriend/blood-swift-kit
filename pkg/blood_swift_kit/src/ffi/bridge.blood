@@ -88,7 +88,21 @@ pub extern service Bridge {
     fn dock_badge(label: [u8]) -> () = "bsk_dock_badge"
     fn request_attention(critical: u8) -> () = "bsk_request_attention"
     fn beep() -> () = "bsk_beep"
+    fn play_sound(name: [u8]) -> u8 = "bsk_play_sound"
     fn notify(title: [u8], subtitle: [u8], body: [u8]) -> () = "bsk_notify"
+    fn notify_ex(title: [u8], subtitle: [u8], body: [u8], sound: [u8], urgency: u8) -> () = "bsk_notify_ex"
+    fn alarm_popup(
+        title: [u8],
+        subtitle: [u8],
+        body: [u8],
+        severity: u8,
+        btn1: [u8],
+        btn2: [u8],
+        btn3: [u8],
+        sound: [u8],
+    ) -> u8 = "bsk_alarm_popup"
+    fn popover_open() -> () = "bsk_popover_open"
+    fn popover_close() -> () = "bsk_popover_close"
     fn open_url(url: [u8]) -> u8 = "bsk_open_url"
     fn reveal_in_finder(path: [u8]) -> () = "bsk_reveal_in_finder"
     fn capture_screenshot(path: [u8]) -> u8 = "bsk_capture_screenshot"
