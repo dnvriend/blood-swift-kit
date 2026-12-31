@@ -40,7 +40,7 @@ public final class BSKTreeHandler: BSKAppHandler {
             if !decoded.menus.isEmpty {
                 BSKHost.shared.syncMenus(appName: decoded.app_name, menus: decoded.menus)
             }
-            BSKHost.shared.syncStatusItem(decoded.status_item, store: store)
+            BSKHost.shared.syncStatusItems(primary: decoded.status_item, items: decoded.status_items, store: store)
             BSKHost.shared.syncPanels(decoded.panels, store: store)
         }
     }
@@ -82,10 +82,23 @@ struct BSKPanelRootView: View {
 }
 
 struct BSKStatusPopoverRootView: View {
+    let slotId: String
     @ObservedObject var store: BSKStore<BSKWindow>
 
+    private var popoverNode: BSKNode? {
+        if !store.state.status_items.isEmpty {
+            if let found = store.state.status_items.enumerated().first(where: { (idx, it) in
+                let sid = it.id.isEmpty ? "item_\(idx)" : it.id
+                return sid == slotId
+            })?.element.popover {
+                return found
+            }
+        }
+        return store.state.status_item?.popover
+    }
+
     var body: some View {
-        if let root = store.state.status_item?.popover {
+        if let root = popoverNode {
             BSKNodeView(node: root, store: store)
                 .font(store.state.control_size == "small" ? .system(size: 12) : nil)
                 .controlSize(bskControlSize(store.state.control_size))

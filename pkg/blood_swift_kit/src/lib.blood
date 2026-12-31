@@ -201,9 +201,28 @@ pub fn popover_open() -> () needs { Bridge } {
     Bridge.popover_open()
 }
 
-/// Programmatically close the `NSStatusItem` popover.
+/// Programmatically close any open `NSStatusItem` popover.
 pub fn popover_close() -> () needs { Bridge } {
     Bridge.popover_close()
+}
+
+/// Sample native macOS hardware telemetry (CPU, Apple Silicon GPU, RAM, Disk, Network, Battery,
+/// Sensors, Bluetooth HID, and top processes) as compact JSON with zero subprocesses.
+pub fn sys_telemetry_json() -> str needs { Bridge } {
+    match read_result_str(Bridge.sys_telemetry_json()) {
+        .Some(s) => s,
+        .None => "{}",
+    }
+}
+
+/// Returns `true` if this macOS `.app` bundle is registered as a Login Item (`SMAppService.mainApp`).
+pub fn login_item_get() -> bool needs { Bridge } {
+    Bridge.login_item_get() != 0u8
+}
+
+/// Register (`true`) or unregister (`false`) this `.app` bundle as a macOS Login Item.
+pub fn login_item_set(enabled: bool) -> bool needs { Bridge } {
+    Bridge.login_item_set(if enabled { 1u8 } else { 0u8 }) != 0u8
 }
 
 /// Open a URL in the user's default macOS browser.
@@ -233,7 +252,7 @@ pub fn runtime_version() -> u32 needs { Bridge } {
 
 /// Human-readable BloodSwiftKit version string.
 pub fn kit_version() -> str {
-    "0.14.0"
+    "0.15.0"
 }
 
 /// Capture the active native macOS window directly to a PNG file (no Screen Recording permission required).

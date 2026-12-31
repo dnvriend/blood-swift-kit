@@ -1,9 +1,9 @@
 namespace blood_swift_kit
 
-test "runtime version matches 0.14.0 over cdecl" {
+test "runtime version matches 0.15.0 over cdecl" {
     provide { Bridge } {
-        assert runtime_version() == 0x000E00u32
-        assert kit_version() == "0.14.0"
+        assert runtime_version() == 0x000F00u32
+        assert kit_version() == "0.15.0"
         assert !capture_screenshot("")
     }
 }
@@ -360,4 +360,63 @@ test "status_item_popover, pie_slice, pie_chart, and menu_bar_only encode cleanl
     let sg_json = std.json.encode(sg)
     assert sg_json.contains("\"kind\":\"settings_group\"")
     assert sg_json.contains("Top-Right Menu Bar")
+}
+
+test "v0.15.0 multi-slot status_item_widget, native telemetry JSON & login_item bridge" {
+    let w1 = status_item_widget(
+        "cpu",
+        "sparkline",
+        "cpu",
+        "24%",
+        "CPU 24%",
+        [12.0, 18.0, 24.0],
+        "#38BDF8",
+        "",
+        "",
+        "",
+        [],
+        vstack(6.0, 10.0, [caption("CPU Detail")]),
+        380.0,
+        420.0,
+        "status_icon_click",
+        [menu_item("Quit", "status_quit", "q")]
+    )
+    let w2 = status_item_widget(
+        "net",
+        "dual_label",
+        "",
+        "",
+        "Network",
+        [],
+        "#38BDF8",
+        "#22C55E",
+        "↓ 4.2M",
+        "↑ 512K",
+        [],
+        vstack(6.0, 10.0, [caption("Net Detail")]),
+        380.0,
+        360.0,
+        "status_icon_click",
+        []
+    )
+    let win = Window {
+        app_name: "BloodStats",
+        title: "BloodStats",
+        menu_bar_only: true,
+        status_items: [w1, w2],
+        root: vstack(4.0, 8.0, []),
+    }
+    let encoded = std.json.encode(win)
+    assert encoded.contains("\"status_items\"")
+    assert encoded.contains("\"widget_kind\":\"sparkline\"")
+    assert encoded.contains("\"widget_top_text\":\"↓ 4.2M\"")
+
+    provide { Bridge } {
+        assert runtime_version() == 3840u32
+        let raw = sys_telemetry_json()
+        assert raw.contains("\"cpu_logical_cores\"")
+        assert raw.contains("\"ram_total_gb\"")
+        let _ = login_item_get()
+        let _ = login_item_set(false)
+    }
 }

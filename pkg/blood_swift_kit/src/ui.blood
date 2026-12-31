@@ -30,16 +30,24 @@ pub struct PieSlice {
 }
 
 /// Native macOS top-right menu bar icon (`NSStatusBar.system.statusItem`).
-/// Supports SF Symbols, dynamic Retina pie/donut icons (`pie_slices`), live text title,
+/// Supports SF Symbols, dynamic Retina pie/donut icons (`pie_slices`), sparklines,
+/// per-core bars, 2-line stacked labels, battery capsules, status dots, live text title,
 /// classic/right-click `NSMenu` items, and click-to-open native `NSPopover` views.
 @derive(std.Json, Eq)
 pub struct StatusItem {
+    pub id: str = ""
     pub symbol: str = ""
     pub title: str = ""
     pub tooltip: str = ""
     pub items: Vec<MenuItem> = []
     pub pie_slices: Vec<PieSlice> = []
     pub pie_donut: bool = false
+    pub widget_kind: str = ""
+    pub widget_values: Vec<f64> = []
+    pub widget_color: str = ""
+    pub widget_color2: str = ""
+    pub widget_top_text: str = ""
+    pub widget_bottom_text: str = ""
     pub popover: Option<Node> = .None
     pub popover_width: f64 = 380.0
     pub popover_height: f64 = 520.0
@@ -72,6 +80,7 @@ pub struct Window {
     pub menu_bar_only: bool = false
     pub menus: Vec<Menu> = []
     pub status_item: Option<StatusItem> = .None
+    pub status_items: Vec<StatusItem> = []
     pub sheet: Option<Node> = .None
     pub panels: Vec<Panel> = []
     pub root: Node
@@ -190,6 +199,48 @@ pub fn status_item_popover(
         items: menu_items.clone(),
         pie_slices: pie_slices.clone(),
         pie_donut: pie_donut,
+        popover: .Some(popover_root.clone()),
+        popover_width: popover_w,
+        popover_height: popover_h,
+        click_action: click_action.clone(),
+    }
+}
+
+/// Native macOS top-right menu bar widget item for multi-slot status bars (`Window.status_items`).
+/// Supports `widget_kind`: `""` (auto), `"pie"`, `"donut"`, `"sparkline"`, `"dual_sparkline"`,
+/// `"bars"`, `"dual_label"`, `"battery"`, `"dot"`, or `"symbol"`.
+pub fn status_item_widget(
+    id: str,
+    widget_kind: str,
+    symbol: str,
+    title: str,
+    tooltip: str,
+    widget_values: Vec<f64>,
+    widget_color: str,
+    widget_color2: str,
+    widget_top_text: str,
+    widget_bottom_text: str,
+    pie_slices: Vec<PieSlice>,
+    popover_root: Node,
+    popover_w: f64,
+    popover_h: f64,
+    click_action: str,
+    menu_items: Vec<MenuItem>
+) -> StatusItem {
+    StatusItem {
+        id: id.clone(),
+        symbol: symbol.clone(),
+        title: title.clone(),
+        tooltip: tooltip.clone(),
+        items: menu_items.clone(),
+        pie_slices: pie_slices.clone(),
+        pie_donut: widget_kind == "donut",
+        widget_kind: widget_kind.clone(),
+        widget_values: widget_values.clone(),
+        widget_color: widget_color.clone(),
+        widget_color2: widget_color2.clone(),
+        widget_top_text: widget_top_text.clone(),
+        widget_bottom_text: widget_bottom_text.clone(),
         popover: .Some(popover_root.clone()),
         popover_width: popover_w,
         popover_height: popover_h,

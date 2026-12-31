@@ -6,9 +6,9 @@ import Testing
 
 @Suite("BloodSwiftKit Runtime", .serialized)
 struct BloodSwiftKitTests {
-    @Test("Version returns packed 0.14.0")
+    @Test("Version returns packed 0.15.0")
     func versionCheck() {
-        #expect(bsk_version() == 0x000E00)
+        #expect(bsk_version() == 0x000F00)
         "silent".withCString { cstr in
             let played = bsk_play_sound(UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self), 6)
             #expect(played == 0)
@@ -677,5 +677,54 @@ struct BloodSwiftKitTests {
         let renderer = ImageRenderer(content: BSKSettingsGroupView(node: group, store: store).frame(width: 460))
         renderer.scale = 1.0
         #expect(renderer.cgImage != nil)
+    }
+
+    @Test("v0.15.0 multi-status-item widget renderers and Window.status_items codec")
+    @MainActor
+    func multiStatusItemsAndWidgetRenderers() throws {
+        let spark = BSKHost.renderSparklineIcon(values: [12, 24, 48, 35, 72, 41], colorHex: "#38BDF8")
+        #expect(spark.size.width > 20 && spark.size.height == 18)
+
+        let dualSpark = BSKHost.renderSparklineIcon(values: [10, 40, 20, 60, 5, 15, 25, 10], colorHex: "#22C55E", color2Hex: "#F59E0B", dual: true)
+        #expect(dualSpark.size.width > 20)
+
+        let bars = BSKHost.renderBarsIcon(values: [15, 42, 88, 63, 21, 95, 34, 12], colorHex: "")
+        #expect(bars.size.width >= 20 && bars.size.height == 18)
+
+        let dualLbl = BSKHost.renderDualLabelIcon(topText: "↓ 12.4M", bottomText: "↑ 1.8M", colorHex: "#38BDF8", color2Hex: "#22C55E")
+        #expect(dualLbl.size.width >= 24 && dualLbl.size.height == 20)
+
+        let batt = BSKHost.renderBatteryIcon(pct: 84, charging: true)
+        #expect(batt.size.width == 26 && batt.size.height == 18)
+
+        let dot = BSKHost.renderDotIcon(colorHex: "#EF4444")
+        #expect(dot.size.width == 14 && dot.size.height == 18)
+
+        let win = BSKWindow(
+            app_name: "BloodStats",
+            title: "BloodStats",
+            menu_bar_only: true,
+            status_items: [
+                BSKStatusItem(id: "cpu", title: "18%", tooltip: "CPU", widget_kind: "sparkline", widget_values: [10, 20, 18], widget_color: "#38BDF8"),
+                BSKStatusItem(id: "net", tooltip: "Network", widget_kind: "dual_label", widget_color: "#38BDF8", widget_color2: "#22C55E", widget_top_text: "↓ 1.2M", widget_bottom_text: "↑ 240K"),
+            ],
+            root: BSKNode(kind: "vstack")
+        )
+        let decoded = try BSKWire.decode(BSKWindow.self, from: BSKWire.encode(win))
+        #expect(decoded == win)
+        #expect(decoded.status_items.count == 2)
+        #expect(decoded.status_items[0].widget_kind == "sparkline")
+        #expect(decoded.status_items[1].widget_top_text == "↓ 1.2M")
+    }
+
+    @Test("v0.15.0 native macOS hardware telemetry sampler returns valid JSON")
+    func nativeSystemTelemetrySampler() throws {
+        let data = BSKTelemetrySampler.shared.sampleJSON()
+        #expect(!data.isEmpty)
+        let snap = try BSKWire.decode(BSKSystemTelemetry.self, from: data)
+        #expect(snap.cpu_logical_cores >= 1)
+        #expect(snap.ram_total_gb > 0.5)
+        #expect(!snap.os_version.isEmpty)
+        #expect(!snap.volumes.isEmpty)
     }
 }

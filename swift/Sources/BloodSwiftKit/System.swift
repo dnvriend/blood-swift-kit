@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 @preconcurrency import UserNotifications
 
 /// Show or hide the Dock icon (`.regular` vs `.accessory` menu-bar-only daemon mode).
@@ -329,6 +330,32 @@ public func bsk_reveal_in_finder(_ ptr: UnsafePointer<UInt8>?, _ len: Int) {
 public func bsk_clipboard_clear() {
     autoreleasepool {
         _ = NSPasteboard.general.clearContents()
+    }
+}
+
+/// Returns `1` if this `.app` bundle is registered as a macOS Login Item (`SMAppService.mainApp`), `0` otherwise.
+@_cdecl("bsk_login_item_get")
+public func bsk_login_item_get() -> UInt8 {
+    autoreleasepool {
+        SMAppService.mainApp.status == .enabled ? 1 : 0
+    }
+}
+
+/// Register (`enabled != 0`) or unregister (`enabled == 0`) this `.app` bundle as a macOS Login Item.
+/// Returns `1` on success, `0` on failure.
+@_cdecl("bsk_login_item_set")
+public func bsk_login_item_set(_ enabled: UInt8) -> UInt8 {
+    autoreleasepool {
+        do {
+            if enabled != 0 {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            return 1
+        } catch {
+            return 0
+        }
     }
 }
 
